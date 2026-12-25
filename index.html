@@ -1418,19 +1418,24 @@ function updateCropFrame(){
 }
 function updateDlLabel(){
   var f=FORMATS[formatKey];
+  /* 按鈕直接標明這次下載含不含浮水印：原圖＝原始檔不加，
+     其他格式浮水印開著才有。避免縮圖看得到、下載卻沒有的誤會 */
+  var wmTag=formatKey==="orig"?"·原圖無浮水印":(wmActive()?"·含浮水印":"");
   if(batchMode){
-    $("dlBtn").textContent=formatKey==="orig"?"下載這張原圖":"下載這張（"+f.name+"）";
+    $("dlBtn").textContent=formatKey==="orig"
+      ?"下載這張原圖（無浮水印）"
+      :"下載這張（"+f.name+wmTag+"）";
     if(!shareQueue){
       var n=batchItems.filter(function(it){return it.status==="done"}).length;
       $("dlAllBtn").textContent=(isIOSLike()||inAppBrowser())
-        ?"全部存進相簿（"+n+"張）"
-        :"⬇ 全部下載（"+n+"張）";
+        ?"全部存進相簿（"+n+"張"+wmTag+"）"
+        :"⬇ 全部下載（"+n+"張"+wmTag+"）";
     }
     return;
   }
   $("dlBtn").textContent=formatKey==="orig"
-    ?"下載原圖（原始檔，不修改）"
-    :"下載 "+f.name+" "+f.w+"×"+f.h;
+    ?"下載原圖（原始檔，不修改、無浮水印）"
+    :"下載 "+f.name+" "+f.w+"×"+f.h+(wmActive()?"（含浮水印）":"");
 }
 (function(){
   var btns=document.querySelectorAll("#formatRow button");
@@ -1448,7 +1453,9 @@ function updateDlLabel(){
       $("aiStatus").textContent=formatKey==="orig"
         ?"原圖：原始檔直接下載，不拉正、不修圖、不加浮水印、不壓縮解析度"
         :f.name+" "+f.w+"×"+f.h+"：黃框內置中裁切，套用拉正＋風格＋浮水印"+(aiDone?"":"（下載時會先自動修圖）");
-      schedulePrepare();batchSettingsChanged(false);
+      /* 切格式也要更新批次縮圖：原圖不加浮水印、其他格式才加，
+         縮圖跟下載成品一致，不會看得到浮水印卻下載到沒有的 */
+      schedulePrepare();batchSettingsChanged(true);
     };
   })(btns[i]);
 })();
@@ -1459,6 +1466,8 @@ function updateDlLabel(){
    照片，文字、濃淡、比例跟預覽一致 */
 var wmOn=true, wmText="種籽團隊", wmAlpha=0.88;
 function wmActive(){return wmOn&&wmText.trim().length>0}
+/* 下載成品含不含浮水印的一句話標示（按鈕/狀態列共用） */
+function wmNote(){return formatKey==="orig"?"原圖不加浮水印":(wmActive()?"含浮水印":"浮水印已關")}
 function updateWmMark(){
   var m=$("wmMark");
   var r=formatKey==="orig"?null:(cropDisplayRect()||photoDisplayRect());
@@ -1483,9 +1492,9 @@ $("wmBtn").onclick=function(){
   this.textContent=wmOn?"浮水印 ✓":"浮水印";
   /* 關掉浮水印就收起設定列，畫面保持乾淨 */
   $("wmRow").style.display=wmOn?"flex":"none";
-  updateWmMark();schedulePrepare();batchSettingsChanged(true);
+  updateWmMark();updateDlLabel();schedulePrepare();batchSettingsChanged(true);
 };
-$("wmTextInput").oninput=function(){wmText=this.value;updateWmMark();schedulePrepare();batchSettingsChanged(true)};
+$("wmTextInput").oninput=function(){wmText=this.value;updateWmMark();updateDlLabel();schedulePrepare();batchSettingsChanged(true)};
 $("wmOpacity").oninput=function(){
   wmAlpha=parseInt(this.value,10)/100;
   $("wmOpacityVal").textContent=this.value+"%";
@@ -1785,7 +1794,10 @@ function makeBatchThumbs(item,canvas){
   if(!canvas)return;
   item.thumbBefore=downscaleCanvas(canvas,360).toDataURL("image/jpeg",0.8);
   var small=downscaleCanvas(canvas,640);
-  var after=withWatermark(enhance(rotateCrop(small,item.baseAngle+item.fine),480));
+  var after=enhance(rotateCrop(small,item.baseAngle+item.fine),480);
+  /* 原圖格式下載的是原始檔、不加浮水印，縮圖也不加，所見即所得；
+     其他格式縮圖浮水印跟下載成品同一套文字/濃淡/右下角位置 */
+  if(formatKey!=="orig")after=withWatermark(after);
   item.thumbAfter=after.toDataURL("image/jpeg",0.82);
 }
 function renderBatchGrid(){
@@ -1925,7 +1937,7 @@ async function startBatch(files){
   }
   batchProcessing=false;
   var ok=batchDoneCount(),bad=batchItems.length-ok;
-  batchStatus(ok+" 張修好了"+(bad?"（"+bad+" 張讀不到，已跳過）":"")
+  batchStatus(ok+" 張修好了（"+wmNote()+"）"+(bad?"（"+bad+" 張讀不到，已跳過）":"")
     +"，點縮圖看單張、⬇逐張下載");
   $("aiStatus").textContent="批次完成："+ok+" 張已拉正＋"+STYLES[styleKey].name+"風格";
   updateDlLabel();
@@ -1979,13 +1991,13 @@ async function refreshBatch(thumbs){
   }
   batchRefreshing=false;
   var ok=batchDoneCount();
-  batchStatus(ok+" 張修好了，點縮圖看單張、⬇逐張下載");
+  batchStatus(ok+" 張修好了（"+wmNote()+"），點縮圖看單張、⬇逐張下載");
   updateDlLabel();
   if(pendingDownloadAll){
     pendingDownloadAll=false;
     if(isIOSLike()||inAppBrowser()){
-      $("dlAllBtn").textContent="準備好了，點我全部存進相簿（"+ok+"張）";
-      batchStatus("下載檔準備好了，再點一次下方按鈕，分享選單選「儲存影像」");
+      $("dlAllBtn").textContent="準備好了，點我全部存進相簿（"+ok+"張·"+wmNote()+"）";
+      batchStatus("下載檔準備好了（"+wmNote()+"），再點一次下方按鈕，分享選單選「儲存影像」");
     }else downloadAllNow();
   }
 }
