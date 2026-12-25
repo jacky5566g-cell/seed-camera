@@ -117,6 +117,31 @@ body.native #level,body.native #levelBtn,body.native #levelHint,body.native #zoo
 #formatRow button span{display:block;font-size:9.5px;font-weight:700;opacity:.72;font-variant-numeric:tabular-nums;letter-spacing:-.02em}
 #formatRow button.active{background:#ffd60a;color:#1a1200}
 #dlBtn{width:100%;padding:12px;border-radius:15px;font-size:16px;font-weight:900;background:#30d158;color:#04240f}
+#dlRow{display:flex;gap:8px}
+#dlRow #dlBtn{flex:1;min-width:0}
+#dlAllBtn{display:none;flex:1.15;min-width:0;padding:12px 6px;border-radius:15px;font-size:16px;font-weight:900;background:linear-gradient(135deg,#ffd60a,#ff9f0a);color:#1a1200;line-height:1.25}
+#dlAllBtn:disabled{opacity:.55}
+#shareCancelBtn{display:none;width:100%;padding:9px;border-radius:12px;font-size:14px;font-weight:800;background:rgba(255,255,255,.14);color:rgba(255,255,255,.85)}
+/* 批次修圖：進度條＋縮圖格（點縮圖看單張、角落⬇逐張下載），
+   直式在控制面板裡、橫式在右欄，格子自動換行不橫向捲動 */
+#batchBox{display:none;margin:8px 12px 0;padding:10px;border-radius:16px;background:rgba(255,255,255,.07);border:1px solid rgba(255,255,255,.14)}
+#batchBox.open{display:block}
+#batchHead{display:flex;align-items:center;justify-content:space-between;gap:8px;font-size:14px;font-weight:900}
+#batchClear{flex:none;padding:5px 11px;border-radius:999px;background:rgba(255,255,255,.14);font-size:12.5px;font-weight:800;color:rgba(255,255,255,.85)}
+#batchBar{height:8px;border-radius:999px;background:rgba(255,255,255,.14);overflow:hidden;margin:8px 0 6px}
+#batchBarFill{height:100%;width:0%;border-radius:999px;background:linear-gradient(90deg,#ffd60a,#30d158);transition:width .25s}
+#batchStatus{font-size:12.5px;line-height:1.45;font-weight:700;color:rgba(255,255,255,.82);min-height:18px}
+#batchGrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(62px,1fr));gap:7px;margin-top:8px}
+.bthumb{position:relative;aspect-ratio:4/3;border-radius:10px;overflow:hidden;background:#1c1c20;border:0;padding:0;cursor:pointer}
+.bthumb img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;display:block}
+.bthumb.active{box-shadow:inset 0 0 0 3px #ffd60a}
+.bthumb .bnum{position:absolute;left:4px;top:4px;z-index:2;background:rgba(0,0,0,.68);color:#fff;font-size:11px;font-weight:900;padding:2px 6px;border-radius:999px}
+.bthumb .bstate{position:absolute;right:4px;top:4px;z-index:2;background:rgba(0,0,0,.68);color:#ffd60a;font-size:11px;font-weight:900;padding:2px 6px;border-radius:999px}
+.bthumb.done .bstate{color:#30d158}
+.bthumb.error .bstate{color:#ff453a}
+.bthumb .bwait{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;font-size:12px;font-weight:800;color:rgba(255,255,255,.55)}
+.bthumb .bdl{position:absolute;right:3px;bottom:3px;z-index:3;width:25px;height:25px;border-radius:50%;background:rgba(0,0,0,.72);border:1px solid rgba(255,255,255,.5);color:#fff;font-size:13px;font-weight:900;display:flex;align-items:center;justify-content:center}
+#batchReopen{display:none;z-index:10;position:absolute;right:calc(env(safe-area-inset-right,0px) + 12px);top:calc(env(safe-area-inset-top,0px) + 12px);padding:8px 13px;border-radius:999px;background:linear-gradient(135deg,#ffd60a,#ff9f0a);color:#1a1200;font-size:13px;font-weight:900;box-shadow:0 4px 18px rgba(0,0,0,.45)}
 /* 裁切範圍預覽：黃框內就是下載到的畫面，框外壓暗（box-shadow 大範圍），
    置中 cover 裁切，跟實際輸出同一套算法；原圖不裁切、不顯示框 */
 #cropFrame{position:absolute;z-index:2;pointer-events:none;display:none;border:2px solid #ffd60a;border-radius:2px;box-shadow:0 0 0 9999px rgba(0,0,0,.55)}
@@ -138,6 +163,12 @@ body.native #level,body.native #levelBtn,body.native #levelHint,body.native #zoo
      風格/濃淡/浮水印面板再高也擠不掉它，橫拍永遠看得到按得到 */
   #panel{grid-column:2;grid-row:2;overflow-y:auto;min-height:0}
   .actions{grid-column:2;grid-row:3}
+  #dlRow{flex-direction:row}
+  #dlBtn,#dlAllBtn{font-size:14px;padding:10px 4px}
+  #batchBox{position:absolute;z-index:5;left:12px;right:244px;
+    bottom:calc(max(env(safe-area-inset-bottom,0px),var(--bottom-padding,0px)) + 10px);
+    margin:0;background:rgba(10,10,12,.85);backdrop-filter:blur(8px)}
+  #batchGrid{grid-template-columns:repeat(auto-fill,minmax(48px,1fr))}
   #aiRow{margin:6px 12px 0}
   #aiBtn{font-size:15px;padding:11px 4px}
   #wmBtn{padding:11px 8px;font-size:13px}
@@ -163,9 +194,10 @@ body.native #level,body.native #levelBtn,body.native #levelHint,body.native #zoo
   <div id="levelHint"></div>
   <div id="camMsg"></div>
   <div id="nativeNote">按快門用手機相機拍照，焦距在相機裡切 0.5x</div>
+  <button id="batchReopen"></button>
   <button id="gridBtn" class="on" aria-pressed="true" aria-label="九宮格線開關"><span class="ico" aria-hidden="true"></span>九宮格</button>
   <div id="bottom">
-    <label class="side" id="albumBtn" for="file" role="button" tabindex="0">相簿</label>
+    <label class="side" id="albumBtn" for="file" role="button" tabindex="0">相簿<br>多選</label>
     <div id="zoomRow"><div class="seg">
       <button data-z="0.5" aria-label="0.5倍，13mm超廣角">0.5x<span class="mm">13mm</span></button><button data-z="1" aria-label="1倍，26mm主鏡頭">1x<span class="mm">26mm</span></button><button data-z="2" aria-label="2倍，52mm">2x<span class="mm">52mm</span></button>
     </div></div>
@@ -173,7 +205,7 @@ body.native #level,body.native #levelBtn,body.native #levelHint,body.native #zoo
     <label class="side" id="aiEntry" for="file" role="button" tabindex="0">✨ 一鍵<br>修圖</label>
   </div>
 </div>
-<input type="file" class="fileInput" id="file" accept="image/*">
+<input type="file" class="fileInput" id="file" accept="image/*" multiple>
 <!-- 原生相機擷取：capture=environment 讓手機直接開後鏡頭相機，
      不走 getUserMedia，公開頁 iframe 擋相機權限也擋不到這個 -->
 <input type="file" class="fileInput" id="nativeCam" accept="image/*" capture="environment">
@@ -189,6 +221,12 @@ body.native #level,body.native #levelBtn,body.native #levelHint,body.native #zoo
     <div id="wmMark">種籽團隊</div>
   </div>
   <div id="panel">
+  <div id="batchBox">
+    <div id="batchHead"><span id="batchTitle">批次修圖</span><button id="batchClear">清除</button></div>
+    <div id="batchBar"><div id="batchBarFill"></div></div>
+    <div id="batchStatus"></div>
+    <div id="batchGrid"></div>
+  </div>
   <div id="aiRow">
     <button id="aiBtn">✨ 一鍵修圖</button>
     <button id="wmBtn" class="on" aria-pressed="true">浮水印 ✓</button>
@@ -224,7 +262,11 @@ body.native #level,body.native #levelBtn,body.native #levelHint,body.native #zoo
       <button data-format="igpost" aria-pressed="false"><b>IG貼文</b><span>1080×1080</span></button>
       <button data-format="igstory" aria-pressed="false"><b>IG限動</b><span>1080×1920</span></button>
     </div>
-    <button id="dlBtn">下載照片</button>
+    <div id="dlRow">
+      <button id="dlBtn">下載照片</button>
+      <button id="dlAllBtn"></button>
+    </div>
+    <button id="shareCancelBtn">停止逐張儲存</button>
   </div>
 </div>
 
@@ -918,7 +960,17 @@ var origCanvas=null, aiCanvas=null, baseAngle=0;
    修圖一完成自動下載成品，不再假裝有下載。 */
 var photoSeq=0, aiDone=false, aiProcessing=false, pendingDownload=false, aiCanvasKey="";
 var rawFile=null, rawCanvas=null;
+/* 批次修圖狀態：一次多選（上限 20 張，10 張沒問題）逐張自動拉正＋
+   套目前風格/濃淡/浮水印。只留 File 與縮圖、成品 blob，整張 canvas
+   處理完就釋放（只留目前預覽那張），10 張也不會把 iPhone 記憶體
+   撐爆；要下載/換風格時再逐張解碼重算。 */
+var batchItems=[], batchMode=false, activeBatchIndex=-1, activeCanvasItemId=null;
+var batchGen=0, batchProcessing=false, batchRefreshing=false, batchSettingsDirty=false;
+var batchStamp="", pendingDownloadAll=false, shareQueue=null, downloadSeq=0;
 function showPreview(canvas,title,raw){
+  batchMode=false;activeCanvasItemId=null;shareQueue=null;
+  $("batchBox").className="";$("dlAllBtn").style.display="none";
+  $("shareCancelBtn").style.display="none";updateBatchReopen();
   photoSeq++;aiDone=false;aiProcessing=false;pendingDownload=false;aiCanvasKey="";
   exportReady=null;origReady=null;
   rawFile=raw&&raw.file?raw.file:null;
@@ -990,36 +1042,38 @@ function photoToCanvas(source,w,h){
   c.getContext("2d").drawImage(source,0,0,c.width,c.height);
   return c;
 }
-function loadPhotoViaImage(f,title){
-  var img=new Image();
-  img.onload=function(){
-    var c=photoToCanvas(img,img.naturalWidth||img.width,img.naturalHeight||img.height);
-    URL.revokeObjectURL(img.src);
-    showPreview(c,title,{file:f});
-  };
-  img.onerror=function(){
-    URL.revokeObjectURL(img.src);autoAI=false;
-    msg("這張照片讀不進來，換一張試試",4200);
-  };
-  img.src=URL.createObjectURL(f);
+function decodePhotoFile(f){
+  return new Promise(function(resolve,reject){
+    function viaImage(){
+      var img=new Image();
+      img.onload=function(){
+        var c=photoToCanvas(img,img.naturalWidth||img.width,img.naturalHeight||img.height);
+        URL.revokeObjectURL(img.src);resolve(c);
+      };
+      img.onerror=function(){URL.revokeObjectURL(img.src);reject(new Error("decode"))};
+      img.src=URL.createObjectURL(f);
+    }
+    if(window.createImageBitmap){
+      try{
+        createImageBitmap(f,{imageOrientation:"from-image"}).then(function(bmp){
+          var c=photoToCanvas(bmp,bmp.width,bmp.height);
+          if(bmp.close)bmp.close();resolve(c);
+        }).catch(viaImage);
+        return;
+      }catch(e){/* 舊瀏覽器不吃 options，退回 Image */}
+    }
+    viaImage();
+  });
 }
 function loadPhotoFile(f,title){
-  if(window.createImageBitmap){
-    try{
-      createImageBitmap(f,{imageOrientation:"from-image"}).then(function(bmp){
-        var c=photoToCanvas(bmp,bmp.width,bmp.height);
-        if(bmp.close)bmp.close();
-        showPreview(c,title,{file:f});
-      }).catch(function(){loadPhotoViaImage(f,title)});
-      return;
-    }catch(e){/* 舊瀏覽器不吃 options，退回 Image */}
-  }
-  loadPhotoViaImage(f,title);
+  decodePhotoFile(f).then(function(c){showPreview(c,title,{file:f})})
+  .catch(function(){autoAI=false;msg("這張照片讀不進來，換一張試試",4200)});
 }
 $("file").onchange=function(){
-  var f=this.files[0];this.value="";
-  if(!f){autoAI=false;return}
-  loadPhotoFile(f,"舊照片也能救");
+  var files=Array.prototype.slice.call(this.files||[]);this.value="";
+  if(!files.length){autoAI=false;return}
+  if(files.length>1){autoAI=false;startBatch(files);return}
+  loadPhotoFile(files[0],"舊照片也能救");
 };
 /* 原生相機拍完：自動進一鍵修圖＋浮水印流程（openNativeCamera 已設 autoAI） */
 $("nativeCam").onchange=function(){
@@ -1031,7 +1085,10 @@ $("nativeCam").addEventListener("cancel",function(){
   autoAI=false;
   msg("已取消拍照，按快門可再拍一次");
 });
-$("closePv").onclick=function(){pendingDownload=false;$("preview").classList.remove("open")};
+$("closePv").onclick=function(){
+  pendingDownload=false;pendingDownloadAll=false;
+  $("preview").classList.remove("open");updateBatchReopen();
+};
 
 /* 自動偵測歪斜角（2026-12-25 重寫，實測通過才交付）：
    舊版在 320px 上用未模糊的簡單差分＋0.5°粗直方圖，實測歪 10° 會
@@ -1190,13 +1247,13 @@ function enhancePixels(d,w,h,key,t){
   return d;
 }
 /*STYLE-CORE-END*/
-function enhance(src,maxDim){
+function enhance(src,maxDim,key,t){
   var scale=Math.min(1,(maxDim||1600)/Math.max(src.width,src.height));
   var w=Math.round(src.width*scale),h=Math.round(src.height*scale);
   var c=document.createElement("canvas");c.width=w;c.height=h;
   var x=c.getContext("2d");x.drawImage(src,0,0,w,h);
   var im=x.getImageData(0,0,w,h);
-  enhancePixels(im.data,w,h,styleKey,styleIntensity);
+  enhancePixels(im.data,w,h,key||styleKey,t===undefined?styleIntensity:t);
   x.putImageData(im,0,0);
   return c;
 }
@@ -1217,7 +1274,11 @@ function renderAfter(){
   schedulePrepare();
 }
 $("aiBtn").onclick=function(){
-  var btn=this;if(aiProcessing)return;btn.disabled=true;aiProcessing=true;
+  var btn=this;if(aiProcessing)return;
+  if(batchMode&&activeBatchIndex>=0&&batchItems[activeBatchIndex]
+     &&activeCanvasItemId!==batchItems[activeBatchIndex].id){
+    $("aiStatus").textContent="這張還在排隊修圖，修好會自動顯示";return;
+  }btn.disabled=true;aiProcessing=true;
   var seq=photoSeq;
   var steps=["偵測牆壁歪斜角度…","自動拉正水平垂直…","校正白平衡、提亮暗部…","增強清晰與色彩…"];
   var i=0;$("aiStatus").textContent=steps[0];
@@ -1240,6 +1301,12 @@ $("aiBtn").onclick=function(){
         ?"完成：偵測到歪 "+Math.abs(tilt).toFixed(1)+"°，已自動拉正＋提亮。拖中線看前後對比"
         :"完成：角度本來就正，已提亮＋白平衡校正。拖中線看前後對比";
     btn.textContent="✨ 重新修圖";btn.disabled=false;
+    if(batchMode&&activeBatchIndex>=0&&batchItems[activeBatchIndex]){
+      var it=batchItems[activeBatchIndex];
+      it.baseAngle=baseAngle;it.tilt=tilt;it.conf=det.conf;it.status="done";
+      makeBatchThumbs(it,origCanvas);renderBatchGrid();it.exportReady=null;
+      scheduleBatchRefresh(false);
+    }
     updateDlLabel();
     if(pendingDownload){pendingDownload=false;exportEdited()}
   },900);
@@ -1248,6 +1315,10 @@ $("aiBtn").onclick=function(){
 var finePending=false;
 $("fineRange").oninput=function(){
   var v=parseFloat(this.value);
+  if(batchMode&&activeBatchIndex>=0&&batchItems[activeBatchIndex]){
+    batchItems[activeBatchIndex].fine=v;
+    batchItems[activeBatchIndex].exportReady=null;
+  }
   $("fineVal").textContent=(v>0?"+":"")+v.toFixed(1)+"°";
   if(!origCanvas||finePending)return;
   finePending=true;
@@ -1289,6 +1360,7 @@ window.addEventListener("pointerup",function(){baDrag=false});
         $("aiStatus").textContent="風格："+STYLES[styleKey].name+" · 濃淡 "+Math.round(styleIntensity*100)+"%";
         renderAfter();
       }
+      batchSettingsChanged(true);
     };
   })(btns[i]);
 })();
@@ -1346,6 +1418,16 @@ function updateCropFrame(){
 }
 function updateDlLabel(){
   var f=FORMATS[formatKey];
+  if(batchMode){
+    $("dlBtn").textContent=formatKey==="orig"?"下載這張原圖":"下載這張（"+f.name+"）";
+    if(!shareQueue){
+      var n=batchItems.filter(function(it){return it.status==="done"}).length;
+      $("dlAllBtn").textContent=(isIOSLike()||inAppBrowser())
+        ?"全部存進相簿（"+n+"張）"
+        :"⬇ 全部下載（"+n+"張）";
+    }
+    return;
+  }
   $("dlBtn").textContent=formatKey==="orig"
     ?"下載原圖（原始檔，不修改）"
     :"下載 "+f.name+" "+f.w+"×"+f.h;
@@ -1366,7 +1448,7 @@ function updateDlLabel(){
       $("aiStatus").textContent=formatKey==="orig"
         ?"原圖：原始檔直接下載，不拉正、不修圖、不加浮水印、不壓縮解析度"
         :f.name+" "+f.w+"×"+f.h+"：黃框內置中裁切，套用拉正＋風格＋浮水印"+(aiDone?"":"（下載時會先自動修圖）");
-      schedulePrepare();
+      schedulePrepare();batchSettingsChanged(false);
     };
   })(btns[i]);
 })();
@@ -1401,19 +1483,20 @@ $("wmBtn").onclick=function(){
   this.textContent=wmOn?"浮水印 ✓":"浮水印";
   /* 關掉浮水印就收起設定列，畫面保持乾淨 */
   $("wmRow").style.display=wmOn?"flex":"none";
-  updateWmMark();schedulePrepare();
+  updateWmMark();schedulePrepare();batchSettingsChanged(true);
 };
-$("wmTextInput").oninput=function(){wmText=this.value;updateWmMark();schedulePrepare()};
+$("wmTextInput").oninput=function(){wmText=this.value;updateWmMark();schedulePrepare();batchSettingsChanged(true)};
 $("wmOpacity").oninput=function(){
   wmAlpha=parseInt(this.value,10)/100;
   $("wmOpacityVal").textContent=this.value+"%";
-  updateWmMark();schedulePrepare();
+  updateWmMark();schedulePrepare();batchSettingsChanged(true);
 };
-function withWatermark(src){
-  if(!wmActive())return src;
+function withWatermark(src,snap){
+  var on=snap?snap.wmOn:wmOn, txt=snap?snap.wmText:wmText, alpha=snap?snap.wmAlpha:wmAlpha;
+  if(!on||!txt.trim())return src;
   var c=document.createElement("canvas");c.width=src.width;c.height=src.height;
   var x=c.getContext("2d");x.drawImage(src,0,0);
-  var text=wmText.trim();
+  var text=txt.trim();
   var fs=Math.max(16,src.width*0.035), pad=src.width*0.025;
   function setFont(){
     x.font="800 "+fs+"px -apple-system,'PingFang TC','Noto Sans TC',sans-serif";
@@ -1424,8 +1507,8 @@ function withWatermark(src){
   var tw=x.measureText(text).width;
   if(tw>src.width*0.6){fs=Math.max(12,fs*src.width*0.6/tw);setFont()}
   x.textAlign="right";x.textBaseline="bottom";
-  x.shadowColor="rgba(0,0,0,"+(0.6*wmAlpha)+")";x.shadowBlur=fs*0.18;x.shadowOffsetY=fs*0.04;
-  x.fillStyle="rgba(255,255,255,"+wmAlpha+")";
+  x.shadowColor="rgba(0,0,0,"+(0.6*alpha)+")";x.shadowBlur=fs*0.18;x.shadowOffsetY=fs*0.04;
+  x.fillStyle="rgba(255,255,255,"+alpha+")";
   x.fillText(text,src.width-pad,src.height-pad);
   return c;
 }
@@ -1451,6 +1534,18 @@ function coverCropCanvas(src,tw,th){
   x.imageSmoothingEnabled=true;x.imageSmoothingQuality="high";
   x.drawImage(src,(src.width-sw)/2,(src.height-sh)/2,sw,sh,0,0,tw,th);
   return c;
+}
+function batchSnapshot(){
+  return {formatKey:formatKey,styleKey:styleKey,styleIntensity:styleIntensity,
+          wmOn:wmOn,wmText:wmText,wmAlpha:wmAlpha};
+}
+function finalEditedCanvasFor(canvas,angle,snap){
+  snap=snap||batchSnapshot();
+  var f=FORMATS[snap.formatKey];
+  var rot=rotateCrop(canvas,angle);
+  var cs=Math.max(f.w/rot.width,f.h/rot.height);
+  var maxDim=Math.min(2048,Math.ceil(Math.max(rot.width,rot.height)*Math.min(1,cs)));
+  return withWatermark(coverCropCanvas(enhance(rot,maxDim,snap.styleKey,snap.styleIntensity),f.w,f.h),snap);
 }
 function finalEditedCanvas(){
   /* 下載成品現算：拉正＋目前風格＋濃淡 → 置中裁切到格式精確
@@ -1501,28 +1596,40 @@ function schedulePrepare(){
 ["styleIntensity","wmOpacity","fineRange","wmTextInput"].forEach(function(id){
   $(id).addEventListener("change",function(){
     clearTimeout(prepareTimer);prepareExport();
+    if(id==="fineRange"){
+      if(batchMode&&activeBatchIndex>=0&&batchItems[activeBatchIndex]
+         &&activeCanvasItemId===batchItems[activeBatchIndex].id){
+        makeBatchThumbs(batchItems[activeBatchIndex],origCanvas);renderBatchGrid();
+      }
+      scheduleBatchRefresh(false);
+    }else batchSettingsChanged(true);
   });
 });
 function stampName(prefix,ext){
   var d=new Date(),p=function(n,l){return String(n).padStart(l||2,"0")};
   return prefix+"-"+d.getFullYear()+p(d.getMonth()+1)+p(d.getDate())+"-"
-    +p(d.getHours())+p(d.getMinutes())+p(d.getSeconds())+"-"+p(d.getMilliseconds(),3)+(ext||".jpg");
+    +p(d.getHours())+p(d.getMinutes())+p(d.getSeconds())+"-"+p(d.getMilliseconds(),3)
+    +"-"+(++downloadSeq)+(ext||".jpg");
 }
 function isIOSLike(){
   return /iPhone|iPad|iPod/.test(navigator.userAgent)
     ||(navigator.platform==="MacIntel"&&navigator.maxTouchPoints>1);
 }
 function inAppBrowser(){return /Line\/|FBAN|FBAV|Instagram/.test(navigator.userAgent)}
-function anchorDownload(blob,name){
+function setDlStatus(t,onStatus){
+  if(onStatus)onStatus(t);else $("aiStatus").textContent=t;
+}
+function anchorDownload(blob,name,onStatus){
   var url=URL.createObjectURL(blob);
   var a=document.createElement("a");
   a.href=url;a.download=name;
   document.body.appendChild(a);a.click();a.remove();
   setTimeout(function(){URL.revokeObjectURL(url)},60000);
-  $("aiStatus").textContent="已下載："+name+(isIOSLike()?"（在「檔案」App 的下載項目裡）":"");
+  setDlStatus("已下載："+name+(isIOSLike()?"（在「檔案」App 的下載項目裡）":""),onStatus);
 }
-function deliverBlob(blob,prefix,ext){
-  var name=stampName(prefix,ext);
+function deliverBlob(blob,prefix,ext,opts){
+  opts=opts||{};
+  var name=opts.name||stampName(prefix,ext);
   /* iPhone／App 內建瀏覽器：a download 存不到相簿（使用者回相簿
      只看到舊原圖的元兇），改用分享選單，點「儲存影像」進相簿 */
   if((isIOSLike()||inAppBrowser())&&navigator.share&&window.File){
@@ -1531,11 +1638,11 @@ function deliverBlob(blob,prefix,ext){
     if(file&&(!navigator.canShare||navigator.canShare({files:[file]}))){
       try{
         navigator.share({files:[file]}).then(function(){
-          $("aiStatus").textContent="已送出"+prefix+"："+name+"（在分享選單點「儲存影像」就進相簿）";
+          setDlStatus("已送出"+prefix+"："+name+"（在分享選單點「儲存影像」就進相簿）",opts.onStatus);
         }).catch(function(err){
           if(err&&err.name==="AbortError"){
-            $("aiStatus").textContent="已取消儲存，成品還在，點下載可再存一次";
-          }else anchorDownload(blob,name);
+            setDlStatus("已取消儲存，成品還在，點下載可再存一次",opts.onStatus);
+          }else anchorDownload(blob,name,opts.onStatus);
         });
         return;
       }catch(e){/* 分享被擋就退回 blob 下載 */}
@@ -1547,13 +1654,13 @@ function deliverBlob(blob,prefix,ext){
     var url=URL.createObjectURL(blob);
     var win=window.open(url,"_blank");
     if(win){
-      $("aiStatus").textContent="已開啟"+prefix+"（"+name+"），長按照片選「加入照片」";
+      setDlStatus("已開啟"+prefix+"（"+name+"），長按照片選「加入照片」",opts.onStatus);
       setTimeout(function(){URL.revokeObjectURL(url)},120000);
       return;
     }
     URL.revokeObjectURL(url);
   }
-  anchorDownload(blob,name);
+  anchorDownload(blob,name,opts.onStatus);
 }
 function exportEdited(){
   if(!origCanvas)return;
@@ -1614,8 +1721,423 @@ function exportOriginal(){
   },0.98);
 }
 $("dlBtn").onclick=function(){
+  if(batchMode&&activeBatchIndex>=0&&batchItems[activeBatchIndex]){
+    downloadBatchItem(activeBatchIndex);return;
+  }
   if(formatKey==="orig")exportOriginal();
   else exportEdited();
+};
+
+/* ===== 批次修圖 =====
+   相簿一次多選（10 張、最多 20 張）：逐張解碼→偵測歪斜自動拉正→
+   套目前風格/濃淡/浮水印做縮圖，進度條與縮圖格即時更新；點縮圖
+   切單張預覽（可微調拉正、換風格，設定套用到整批）。成品 blob
+   在背景逐張預先備好（依目前下載格式），全部下載時 iPhone 用
+   一次分享多張存進相簿；裝置不支援多張分享就改逐張佇列，
+   每點一次存一張（每次都是使用者手勢，不會只存到第一張）。
+   其他環境逐張觸發下載，檔名帶批次時間戳＋序號，永遠不重名。 */
+var BATCH_MAX=20;
+function batchYield(){return new Promise(function(r){setTimeout(r,30)})}
+function batchStatus(t){$("batchStatus").textContent=t}
+function batchProgress(done,total){
+  $("batchBarFill").style.width=(total?Math.round(done/total*100):0)+"%";
+}
+function updateBatchReopen(){
+  var b=$("batchReopen");
+  if(batchItems.length>1){
+    b.textContent="批次修圖（"+batchItems.length+"張）";
+    b.style.display="block";
+  }else b.style.display="none";
+}
+function batchDoneCount(){
+  return batchItems.filter(function(it){return it.status==="done"}).length;
+}
+function batchExt(item){
+  var m=item.file&&item.file.name&&/\.[a-z0-9]+$/i.exec(item.file.name);
+  if(m)return m[0].toLowerCase();
+  var t=item.file&&item.file.type;
+  if(t==="image/png")return ".png";
+  if(t==="image/heic")return ".heic";
+  if(t==="image/heif")return ".heif";
+  if(t==="image/webp")return ".webp";
+  return ".jpg";
+}
+function batchFileName(item,snap){
+  var f=FORMATS[snap.formatKey];
+  var prefix=snap.formatKey==="orig"?"原圖":f.name+"-"+f.w+"x"+f.h;
+  var idx=batchItems.indexOf(item)+1;
+  var ext=snap.formatKey==="orig"?batchExt(item):".jpg";
+  return prefix+"-"+batchStamp+"-"+String(idx).padStart(2,"0")+ext;
+}
+function batchExportKey(item,snap){
+  return [item.id,snap.formatKey,item.baseAngle+item.fine,snap.styleKey,
+          snap.styleIntensity,snap.wmOn,snap.wmText,snap.wmAlpha].join("|");
+}
+function downscaleCanvas(src,maxDim){
+  var scale=Math.min(1,maxDim/Math.max(src.width,src.height));
+  var c=document.createElement("canvas");
+  c.width=Math.max(1,Math.round(src.width*scale));
+  c.height=Math.max(1,Math.round(src.height*scale));
+  c.getContext("2d").drawImage(src,0,0,c.width,c.height);
+  return c;
+}
+function makeBatchThumbs(item,canvas){
+  if(!canvas)return;
+  item.thumbBefore=downscaleCanvas(canvas,360).toDataURL("image/jpeg",0.8);
+  var small=downscaleCanvas(canvas,640);
+  var after=withWatermark(enhance(rotateCrop(small,item.baseAngle+item.fine),480));
+  item.thumbAfter=after.toDataURL("image/jpeg",0.82);
+}
+function renderBatchGrid(){
+  var grid=$("batchGrid");grid.innerHTML="";
+  batchItems.forEach(function(item,i){
+    var b=document.createElement("button");
+    b.className="bthumb "+item.status+(i===activeBatchIndex?" active":"");
+    b.setAttribute("aria-label","第"+(i+1)+"張"+(item.status==="done"?"，已修好":""));
+    var state=item.status==="done"?"✓":item.status==="error"?"讀不到":
+              item.status==="processing"?"修圖中":"等待";
+    var html='<span class="bnum">'+(i+1)+'</span><span class="bstate">'+state+'</span>';
+    if(item.thumbAfter||item.thumbBefore)
+      html+='<img alt="" src="'+(item.thumbAfter||item.thumbBefore)+'">';
+    else html+='<span class="bwait">照片 '+(i+1)+'</span>';
+    if(item.status==="done")
+      html+='<span class="bdl" role="button" aria-label="下載第'+(i+1)+'張">⬇</span>';
+    b.innerHTML=html;
+    b.onclick=function(e){
+      if(e.target&&e.target.className==="bdl"){
+        e.stopPropagation();downloadBatchItem(i);return;
+      }
+      activateBatchItem(i);
+    };
+    grid.appendChild(b);
+  });
+  $("batchTitle").textContent="批次修圖 · "+batchItems.length+" 張";
+  updateDlLabel();
+}
+function saveActiveToItem(){
+  if(activeBatchIndex>=0&&batchItems[activeBatchIndex]&&activeCanvasItemId===batchItems[activeBatchIndex].id){
+    batchItems[activeBatchIndex].fine=fineVal();
+    batchItems[activeBatchIndex].baseAngle=baseAngle;
+  }
+}
+var activateToken=0;
+function activateBatchItem(i,canvasOpt){
+  var item=batchItems[i];if(!item)return;
+  saveActiveToItem();
+  activeBatchIndex=i;batchMode=true;
+  var token=++activateToken;
+  renderBatchGrid();
+  $("pvTitle").textContent="批次修圖 第"+(i+1)+"/"+batchItems.length+"張";
+  if(item.status==="error"){
+    aiDone=false;activeCanvasItemId=null;
+    if(item.thumbBefore)$("beforeImg").src=item.thumbBefore;
+    else $("beforeImg").removeAttribute("src");
+    $("afterImg").style.display="none";$("baLine").style.display="none";
+    $("aiStatus").textContent="第"+(i+1)+"張讀不進來，換一張或跳過這張";
+    return;
+  }
+  function apply(canvas){
+    if(token!==activateToken)return;
+    photoSeq++;pendingDownload=false;exportReady=null;origReady=null;
+    origCanvas=canvas;rawFile=item.file;rawCanvas=null;
+    activeCanvasItemId=item.id;
+    baseAngle=item.baseAngle;
+    $("fineRange").value=item.fine;
+    $("fineVal").textContent=(item.fine>0?"+":"")+Number(item.fine).toFixed(1)+"°";
+    $("beforeImg").src=canvas.toDataURL("image/jpeg",0.92);
+    if(item.status==="done"){
+      aiDone=true;aiProcessing=false;
+      $("afterImg").style.display="block";$("baLine").style.display="block";
+      $("tagB").style.display="block";$("tagA").style.display="block";
+      $("fine").style.display="flex";
+      $("aiBtn").disabled=false;$("aiBtn").textContent="✨ 重新修圖";
+      setBA(50);renderAfter();
+      $("aiStatus").textContent=item.conf<1.25
+        ?"第"+(i+1)+"張：找不到明顯牆壁線條，角度沒動（已提亮＋白平衡）"
+        :Math.abs(item.tilt)>=0.3
+          ?"第"+(i+1)+"張：偵測到歪 "+Math.abs(item.tilt).toFixed(1)+"°，已自動拉正＋提亮"
+          :"第"+(i+1)+"張：角度本來就正，已提亮＋白平衡校正";
+    }else{
+      aiDone=false;
+      $("afterImg").style.display="none";$("baLine").style.display="none";
+      $("tagB").style.display="none";$("tagA").style.display="none";
+      $("fine").style.display="none";
+      $("aiStatus").textContent="第"+(i+1)+"張排隊修圖中…";
+    }
+    updateDlLabel();
+    requestAnimationFrame(function(){updateCropFrame();updateWmMark()});
+  }
+  if(canvasOpt){apply(canvasOpt);return}
+  if(item.thumbBefore)$("beforeImg").src=item.thumbBefore;
+  decodePhotoFile(item.file).then(apply).catch(function(){
+    if(token===activateToken)$("aiStatus").textContent="第"+(i+1)+"張讀不進來";
+  });
+}
+async function startBatch(files){
+  var truncated=files.length>BATCH_MAX;
+  files=files.slice(0,BATCH_MAX);
+  batchGen++;var gen=batchGen;
+  var d=new Date(),p=function(n,l){return String(n).padStart(l||2,"0")};
+  batchStamp=d.getFullYear()+p(d.getMonth()+1)+p(d.getDate())+"-"
+    +p(d.getHours())+p(d.getMinutes())+p(d.getSeconds())+"-"+p(d.getMilliseconds(),3);
+  batchItems=files.map(function(f,i){
+    return {id:gen+"-"+i,file:f,status:"pending",baseAngle:0,fine:0,tilt:0,conf:0,
+            thumbBefore:"",thumbAfter:"",exportReady:null};
+  });
+  batchMode=true;activeBatchIndex=-1;activeCanvasItemId=null;
+  shareQueue=null;pendingDownloadAll=false;batchSettingsDirty=false;
+  $("batchBox").className="open";
+  $("dlAllBtn").style.display="block";$("shareCancelBtn").style.display="none";
+  $("pvTitle").textContent="批次修圖 · "+files.length+" 張";
+  $("beforeImg").removeAttribute("src");$("afterImg").style.display="none";
+  $("baLine").style.display="none";$("tagB").style.display="none";$("tagA").style.display="none";
+  $("fine").style.display="none";
+  $("preview").classList.add("open");updateBatchReopen();
+  batchProgress(0,files.length);
+  batchStatus("開始逐張拉正修圖…"+(truncated?"（一次最多 "+BATCH_MAX+" 張，先處理前 "+BATCH_MAX+" 張）":""));
+  renderBatchGrid();updateDlLabel();
+  batchProcessing=true;
+  var done=0;
+  for(var i=0;i<batchItems.length;i++){
+    if(gen!==batchGen)return
+    var item=batchItems[i];
+    item.status="processing";renderBatchGrid();
+    batchStatus("修圖中 "+(i+1)+"/"+batchItems.length+"：自動拉正＋"+STYLES[styleKey].name+"風格…");
+    await batchYield();
+    try{
+      var canvas=await decodePhotoFile(item.file);
+      if(gen!==batchGen)return
+      var det=detectTilt(canvas);
+      item.tilt=det.angle;item.conf=det.conf;item.baseAngle=-det.angle;item.fine=0;
+      makeBatchThumbs(item,canvas);
+      item.status="done";done++;
+      batchProgress(done,batchItems.length);
+      renderBatchGrid();
+      if(activeBatchIndex<0||(activeBatchIndex===i&&activeCanvasItemId!==item.id))
+        activateBatchItem(i,canvas);
+      canvas=null;
+    }catch(e){
+      item.status="error";done++;
+      batchProgress(done,batchItems.length);
+      renderBatchGrid();
+    }
+    await batchYield();
+  }
+  batchProcessing=false;
+  var ok=batchDoneCount(),bad=batchItems.length-ok;
+  batchStatus(ok+" 張修好了"+(bad?"（"+bad+" 張讀不到，已跳過）":"")
+    +"，點縮圖看單張、⬇逐張下載");
+  $("aiStatus").textContent="批次完成："+ok+" 張已拉正＋"+STYLES[styleKey].name+"風格";
+  updateDlLabel();
+  scheduleBatchRefresh(batchSettingsDirty);
+  batchSettingsDirty=false;
+}
+/* 設定改變（風格/濃淡/浮水印/格式/微調）後，背景逐張更新縮圖與
+   下載成品；新設定進來就讓舊的一輪作廢重跑，永遠以最新設定為準 */
+var batchRefreshTimer=null;
+function batchSettingsChanged(thumbs){
+  if(!batchItems.length)return;
+  if(batchProcessing){batchSettingsDirty=true;return}
+  scheduleBatchRefresh(thumbs);
+}
+function scheduleBatchRefresh(thumbs){
+  if(!batchItems.length||batchProcessing)return;
+  clearTimeout(batchRefreshTimer);
+  batchRefreshTimer=setTimeout(function(){refreshBatch(thumbs)},250);
+}
+async function refreshBatch(thumbs){
+  if(batchProcessing||!batchItems.length)return;
+  var gen=++batchGen,snap=batchSnapshot();
+  var items=batchItems.filter(function(it){return it.status==="done"});
+  if(!items.length)return;
+  batchRefreshing=true;
+  var doneN=0;
+  for(var i=0;i<items.length;i++){
+    if(gen!==batchGen){batchRefreshing=false;return}
+    var item=items[i],key=batchExportKey(item,snap);
+    var needThumb=thumbs,needExport=snap.formatKey!=="orig"&&(!item.exportReady||item.exportReady.key!==key);
+    if(snap.formatKey==="orig"&&(!item.exportReady||item.exportReady.key!==key))
+      item.exportReady={key:key,blob:item.file,name:batchFileName(item,snap)};
+    if(needThumb||needExport){
+      batchStatus((thumbs?"更新預覽與下載檔 ":"準備下載檔 ")+(i+1)+"/"+items.length+"…");
+      batchProgress(i,items.length);
+      await batchYield();
+      try{
+        var canvas=(activeCanvasItemId===item.id&&origCanvas)?origCanvas:await decodePhotoFile(item.file);
+        if(gen!==batchGen){batchRefreshing=false;return}
+        if(needThumb)makeBatchThumbs(item,canvas);
+        if(needExport){
+          var blob=await new Promise(function(res){canvasBlob(finalEditedCanvasFor(canvas,item.baseAngle+item.fine,snap),res)});
+          if(gen!==batchGen){batchRefreshing=false;return}
+          if(blob)item.exportReady={key:key,blob:blob,name:batchFileName(item,snap)};
+        }
+        if(canvas!==origCanvas)canvas=null;
+      }catch(e){/* 這張先跳過，下載時再試 */}
+      if(needThumb)renderBatchGrid();
+    }
+    doneN++;batchProgress(doneN,items.length);
+  }
+  batchRefreshing=false;
+  var ok=batchDoneCount();
+  batchStatus(ok+" 張修好了，點縮圖看單張、⬇逐張下載");
+  updateDlLabel();
+  if(pendingDownloadAll){
+    pendingDownloadAll=false;
+    if(isIOSLike()||inAppBrowser()){
+      $("dlAllBtn").textContent="準備好了，點我全部存進相簿（"+ok+"張）";
+      batchStatus("下載檔準備好了，再點一次下方按鈕，分享選單選「儲存影像」");
+    }else downloadAllNow();
+  }
+}
+function batchExportsReady(){
+  var snap=batchSnapshot();
+  return batchItems.filter(function(it){return it.status==="done"})
+    .every(function(it){return it.exportReady&&it.exportReady.key===batchExportKey(it,snap)});
+}
+function downloadBatchItem(i){
+  var item=batchItems[i];if(!item)return;
+  if(item.status!=="done"){batchStatus("第"+(i+1)+"張還沒修好，修好才能下載");return}
+  var snap=batchSnapshot(),key=batchExportKey(item,snap);
+  var onStatus=function(t){batchStatus(t)};
+  if(snap.formatKey==="orig"){
+    deliverBlob(item.file,"原圖",batchExt(item),
+      {name:batchFileName(item,snap),onStatus:onStatus});
+    return;
+  }
+  if(item.exportReady&&item.exportReady.key===key){
+    deliverBlob(item.exportReady.blob,FORMATS[snap.formatKey].name,".jpg",
+      {name:item.exportReady.name,onStatus:onStatus});
+    return;
+  }
+  batchStatus("準備第"+(i+1)+"張的下載檔…");
+  scheduleBatchRefresh(false);
+  if(!(isIOSLike()||inAppBrowser())){
+    var wait=setInterval(function(){
+      if(item.exportReady&&item.exportReady.key===batchExportKey(item,batchSnapshot())){
+        clearInterval(wait);downloadBatchItem(i);
+      }
+    },300);
+    setTimeout(function(){clearInterval(wait)},20000);
+  }else{
+    batchStatus("第"+(i+1)+"張準備中，好了再點一次 ⬇ 存進相簿");
+  }
+}
+function batchFiles(){
+  var snap=batchSnapshot();
+  return batchItems.filter(function(it){return it.status==="done"}).map(function(it){
+    var blob=snap.formatKey==="orig"?it.file:it.exportReady.blob;
+    var name=snap.formatKey==="orig"?batchFileName(it,snap):it.exportReady.name;
+    return new File([blob],name,{type:blob.type||"image/jpeg"});
+  });
+}
+function startShareQueue(files){
+  shareQueue={files:files,idx:0};
+  $("shareCancelBtn").style.display="block";
+  $("dlAllBtn").textContent="逐張存進相簿：點我存第 1/"+files.length+" 張";
+  batchStatus("這支手機不支援一次分享多張，改逐張存：每點一次下方按鈕存一張，連續點完 "+files.length+" 張");
+}
+function shareQueueNext(){
+  if(!shareQueue)return;
+  var q=shareQueue,file=q.files[q.idx];
+  navigator.share({files:[file]}).then(function(){
+    q.idx++;
+    if(q.idx>=q.files.length){
+      shareQueue=null;$("shareCancelBtn").style.display="none";
+      batchStatus(q.files.length+" 張全部送出了，分享選單點「儲存影像」就進相簿");
+      updateDlLabel();
+    }else{
+      $("dlAllBtn").textContent="逐張存進相簿：點我存第 "+(q.idx+1)+"/"+q.files.length+" 張";
+      batchStatus("已送出 "+q.idx+"/"+q.files.length+" 張，繼續點下方按鈕存下一張");
+    }
+  }).catch(function(err){
+    if(err&&err.name==="AbortError"){
+      batchStatus("已取消這張，點下方按鈕重存第 "+(q.idx+1)+" 張，或按「停止逐張儲存」");
+    }else{
+      anchorDownload(file,file.name,function(t){batchStatus(t)});
+      q.idx++;
+      if(q.idx>=q.files.length){
+        shareQueue=null;$("shareCancelBtn").style.display="none";updateDlLabel();
+      }else $("dlAllBtn").textContent="逐張存進相簿：點我存第 "+(q.idx+1)+"/"+q.files.length+" 張";
+    }
+  });
+}
+function downloadAllNow(){
+  var files;
+  try{files=batchFiles()}catch(e){batchStatus("下載檔還沒準備好，稍等一下再按");return}
+  if(!files.length){batchStatus("還沒有修好的照片");return}
+  if((isIOSLike()||inAppBrowser())&&navigator.share&&window.File){
+    /* iPhone 一次分享全部：分享選單「儲存影像」一次存完所有張，
+       不逐張呼叫 share（第二次起會失去使用者手勢、只存到第一張） */
+    if(navigator.canShare&&!navigator.canShare({files:files})){
+      startShareQueue(files);return;
+    }
+    navigator.share({files:files}).then(function(){
+      batchStatus(files.length+" 張全部送出了，分享選單點「儲存影像」一次存進相簿");
+    }).catch(function(err){
+      if(err&&err.name==="AbortError"){
+        batchStatus("已取消儲存，成品都還在，點「全部存進相簿」可再存一次");
+      }else startShareQueue(files);
+    });
+    return;
+  }
+  /* 其他環境逐張下載，間隔觸發避免瀏覽器擋掉；檔名各不相同 */
+  var i=0,btn=$("dlAllBtn");btn.disabled=true;
+  batchStatus("下載中 1/"+files.length+"…");
+  (function next(){
+    if(i>=files.length){
+      btn.disabled=false;updateDlLabel();
+      batchStatus(files.length+" 張全部下載完成（若瀏覽器有詢問，請允許下載多個檔案）");
+      return;
+    }
+    anchorDownload(files[i],files[i].name,function(){});
+    i++;
+    if(i<files.length)batchStatus("下載中 "+(i+1)+"/"+files.length+"…");
+    setTimeout(next,450);
+  })();
+}
+$("dlAllBtn").onclick=function(){
+  if(shareQueue){shareQueueNext();return}
+  if(batchProcessing){batchStatus("還在修圖中，修完就能全部下載");return}
+  if(!batchDoneCount()){batchStatus("還沒有修好的照片");return}
+  if(formatKey!=="orig"&&!batchExportsReady()){
+    pendingDownloadAll=true;
+    batchStatus("準備全部下載檔中，好了會提示你…");
+    scheduleBatchRefresh(false);
+    return;
+  }
+  downloadAllNow();
+};
+$("shareCancelBtn").onclick=function(){
+  shareQueue=null;this.style.display="none";
+  batchStatus("已停止逐張儲存，修好的照片都還在");
+  updateDlLabel();
+};
+$("batchClear").onclick=function(){
+  batchGen++;batchItems=[];batchMode=false;activeBatchIndex=-1;batchRefreshing=false;batchProcessing=false;
+  activeCanvasItemId=null;shareQueue=null;pendingDownloadAll=false;
+  $("batchBox").className="";$("dlAllBtn").style.display="none";
+  $("shareCancelBtn").style.display="none";
+  $("preview").classList.remove("open");updateBatchReopen();
+};
+$("batchReopen").onclick=function(){
+  if(!batchItems.length)return;
+  batchMode=true;
+  $("batchBox").className="open";$("dlAllBtn").style.display="block";
+  $("preview").classList.add("open");
+  renderBatchGrid();
+  var i=activeBatchIndex>=0?activeBatchIndex:
+    batchItems.findIndex(function(it){return it.status==="done"});
+  if(i>=0)activateBatchItem(i);
+  scheduleBatchRefresh(false);
+};
+/* 實測用：批次狀態查詢（不影響介面） */
+window.__seedBatch=function(){
+  var snap=batchSnapshot();
+  return {count:batchItems.length,done:batchDoneCount(),processing:batchProcessing,
+    refreshing:batchRefreshing,ready:batchExportsReady(),active:activeBatchIndex,
+    names:batchItems.filter(function(it){return it.status==="done"})
+      .map(function(it){return snap.formatKey==="orig"?batchFileName(it,snap)
+        :(it.exportReady?it.exportReady.name:null)})};
 };
 
 initCam();
