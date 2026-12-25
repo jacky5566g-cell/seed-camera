@@ -75,14 +75,17 @@ video{pointer-events:none;position:absolute;left:50%;top:50%;width:100vw;height:
 #levelHint.ok{background:#30d158;color:#04240f}
 #levelBtn{position:absolute;left:50%;top:calc(50% + 62px);transform:translate(-50%,-50%);transition:transform .25s,left .25s,top .25s;background:linear-gradient(135deg,#ffd60a,#ff9f0a);color:#1a1200;padding:8px 16px;border-radius:999px;font-size:14px;font-weight:900;white-space:nowrap;display:none;box-shadow:0 4px 18px rgba(0,0,0,.45)}
 /* 下方：相簿 / 快門 / 一鍵修圖 */
-#bottom{z-index:10;position:absolute;left:0;right:0;bottom:0;display:flex;align-items:center;justify-content:space-between;gap:8px;padding:0 12px calc(max(env(safe-area-inset-bottom,0px),var(--bottom-padding,0px)) + 8px)}
+#bottom{z-index:10;position:absolute;left:0;right:0;bottom:0;display:grid;grid-template-columns:1fr auto 1fr;align-items:center;gap:8px;padding:0 12px calc(max(env(safe-area-inset-bottom,0px),var(--bottom-padding,0px)) + 8px)}
+#zoomRow{grid-column:1;justify-self:start}
+#shutter{grid-column:2;justify-self:center}
+#aiEntry{grid-column:3;justify-self:end}
 #zoomRow .seg{display:flex;gap:2px;background:rgba(0,0,0,.45);border:1px solid rgba(255,255,255,.35);border-radius:999px;padding:2px}
 #zoomRow button{padding:4px 10px;border-radius:999px;font-size:13px;font-weight:800;line-height:1.15;color:rgba(255,255,255,.85)}
 #zoomRow .mm{display:block;font-size:10px;font-weight:700;opacity:.72}
 #zoomRow.busy{opacity:.55}
 #zoomRow button.active{background:#ffd60a;color:#1a1200}
 .side{display:flex;align-items:center;justify-content:center;text-align:center;cursor:pointer;flex:none;width:52px;height:40px;border-radius:12px;background:rgba(0,0,0,.45);border:1px solid rgba(255,255,255,.4);font-size:13px;font-weight:800;line-height:1.25}
-#aiEntry{width:60px;background:linear-gradient(135deg,#ffd60a,#ff9f0a);color:#1a1200;border:0;font-size:12.5px;font-weight:900}
+#aiEntry{width:68px;background:linear-gradient(135deg,#ffd60a,#ff9f0a);color:#1a1200;border:0;font-size:13px;font-weight:900}
 #shutter{display:block;position:relative;z-index:11;pointer-events:auto;cursor:pointer;flex:none;width:58px;height:58px;border-radius:50%;border:4px solid #fff;background:rgba(255,255,255,.28);transition:border-color .15s,background .15s}
 #shutter.ok{border-color:#30d158;background:rgba(48,209,88,.5)}
 /* 團隊 LOGO（招募用，使用者提供的去背圖，base64 內嵌單檔也帶得走）：
@@ -113,7 +116,8 @@ body.native #level,body.native #levelBtn,body.native #levelHint,body.native #zoo
 #baWrap{position:relative;flex:1;margin:0;border-radius:0;overflow:hidden;background:#000;min-height:0}
 #baWrap img{position:absolute;inset:0;width:100%;height:100%;object-fit:contain}
 #afterImg{clip-path:inset(0 0 0 50%)}
-#baLine{position:absolute;top:0;bottom:0;left:50%;width:3px;background:#ffd60a;display:none}
+#baLine{position:absolute;z-index:4;top:0;bottom:0;left:50%;width:3px;background:#ffd60a;display:none;cursor:ew-resize;touch-action:none}
+#baLine:before{content:"";position:absolute;top:0;bottom:0;left:50%;width:38px;transform:translateX(-50%)}
 #baLine:after{content:"◂ ▸";position:absolute;top:50%;left:50%;transform:translate(-50%,-50%);background:#ffd60a;color:#111;font-size:12px;font-weight:900;padding:6px 8px;border-radius:999px;white-space:nowrap}
 .baTag{position:absolute;top:10px;background:rgba(0,0,0,.65);padding:4px 10px;border-radius:999px;font-size:12px;font-weight:800;display:none}
 #aiRow{display:flex;gap:8px;margin:6px 12px 0}
@@ -165,7 +169,9 @@ body.native #level,body.native #levelBtn,body.native #levelHint,body.native #zoo
 #batchBarFill{height:100%;width:0%;border-radius:999px;background:linear-gradient(90deg,#ffd60a,#30d158);transition:width .25s}
 #batchStatus{font-size:12.5px;line-height:1.45;font-weight:700;color:rgba(255,255,255,.82);min-height:18px}
 #batchGrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(62px,1fr));gap:7px;margin-top:8px}
-.bthumb{position:relative;aspect-ratio:4/3;border-radius:10px;overflow:hidden;background:#1c1c20;border:0;padding:0;cursor:pointer}
+.bthumb{position:relative;aspect-ratio:4/3;border-radius:10px;overflow:hidden;background:#1c1c20;border:0;padding:0;cursor:pointer;touch-action:none;-webkit-user-select:none;user-select:none;-webkit-touch-callout:none}
+.bthumb.dragging{z-index:6;opacity:.94;box-shadow:0 10px 26px rgba(0,0,0,.65),inset 0 0 0 3px #ffd60a}
+.bthumb.dropTarget{box-shadow:inset 0 0 0 3px #30d158}
 .bthumb img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;display:block}
 .bthumb.active{box-shadow:inset 0 0 0 3px #ffd60a}
 .bthumb .bnum{position:absolute;left:4px;top:4px;z-index:2;background:rgba(0,0,0,.68);color:#fff;font-size:11px;font-weight:900;padding:2px 6px;border-radius:999px}
@@ -174,14 +180,19 @@ body.native #level,body.native #levelBtn,body.native #levelHint,body.native #zoo
 .bthumb.error .bstate{color:#ff453a}
 .bthumb .bwait{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;font-size:12px;font-weight:800;color:rgba(255,255,255,.55)}
 .bthumb .bdl{position:absolute;right:3px;bottom:3px;z-index:3;width:25px;height:25px;border-radius:50%;background:rgba(0,0,0,.72);border:1px solid rgba(255,255,255,.5);color:#fff;font-size:13px;font-weight:900;display:flex;align-items:center;justify-content:center}
+.bthumb .bnum.cover{background:#ffd60a;color:#1a1200}
+.bthumb .bdel{position:absolute;right:3px;top:3px;z-index:3;width:25px;height:25px;border-radius:50%;background:rgba(0,0,0,.72);border:1px solid rgba(255,255,255,.5);color:#fff;font-size:15px;font-weight:900;line-height:1;display:flex;align-items:center;justify-content:center}
+.bthumb .bstar{position:absolute;left:3px;bottom:3px;z-index:3;width:25px;height:25px;border-radius:50%;background:rgba(0,0,0,.72);border:1px solid rgba(255,255,255,.5);color:rgba(255,255,255,.85);font-size:13px;font-weight:900;display:flex;align-items:center;justify-content:center}
+.bthumb .bstar.on{background:#ffd60a;border-color:#ffd60a;color:#1a1200}
 #batchReopen{display:none;z-index:10;position:absolute;right:calc(env(safe-area-inset-right,0px) + 12px);top:calc(env(safe-area-inset-top,0px) + 12px);padding:8px 13px;border-radius:999px;background:linear-gradient(135deg,#ffd60a,#ff9f0a);color:#1a1200;font-size:13px;font-weight:900;box-shadow:0 4px 18px rgba(0,0,0,.45)}
 /* 裁切範圍預覽：黃框內就是下載到的畫面，框外壓暗（box-shadow 大範圍），
    置中 cover 裁切，跟實際輸出同一套算法；原圖不裁切、不顯示框 */
-#cropFrame{position:absolute;z-index:2;pointer-events:none;display:none;border:2px solid #ffd60a;border-radius:2px;box-shadow:0 0 0 9999px rgba(0,0,0,.55)}
-#cropTag{position:absolute;left:50%;top:6px;transform:translateX(-50%);background:rgba(0,0,0,.72);color:#ffd60a;font-size:11px;font-weight:800;padding:3px 8px;border-radius:999px;white-space:nowrap}
+#cropFrame{position:absolute;z-index:2;display:none;border:2px solid #ffd60a;border-radius:2px;box-shadow:0 0 0 9999px rgba(0,0,0,.55);cursor:move;touch-action:none;outline:none}
+#cropFrame:focus-visible{border-color:#30d158}
+#cropTag{position:absolute;left:50%;top:6px;transform:translateX(-50%);background:rgba(0,0,0,.72);color:#ffd60a;font-size:11px;font-weight:800;padding:3px 8px;border-radius:999px;white-space:nowrap;pointer-events:none}
 /* 橫拍為主：控制鈕移到右側直排（拇指邊），不吃畫面高度；預覽修圖改左圖右欄 */
 @media (orientation:landscape){
-  #bottom{left:auto;right:0;top:0;bottom:0;flex-direction:column;justify-content:center;gap:12px;padding:8px calc(env(safe-area-inset-right,0px) + 10px) 8px 0}
+  #bottom{left:auto;right:0;top:0;bottom:0;display:flex;flex-direction:column;justify-content:center;gap:12px;padding:8px calc(env(safe-area-inset-right,0px) + 10px) 8px 0}
   #zoomRow .seg{flex-direction:column}
   #zoomRow button{padding:5px 10px}
   .side{width:54px;height:38px}
@@ -202,6 +213,7 @@ body.native #level,body.native #levelBtn,body.native #levelHint,body.native #zoo
     bottom:calc(max(env(safe-area-inset-bottom,0px),var(--bottom-padding,0px)) + 10px);
     margin:0;background:rgba(10,10,12,.85);backdrop-filter:blur(8px)}
   #batchGrid{grid-template-columns:repeat(auto-fill,minmax(48px,1fr))}
+  .bthumb .bdel,.bthumb .bstar,.bthumb .bdl{width:20px;height:20px;font-size:11px}
   #aiRow{margin:6px 12px 0}
   #aiBtn{font-size:15px;padding:11px 4px}
   #wmBtn{padding:11px 8px;font-size:13px}
@@ -234,12 +246,11 @@ body.native #level,body.native #levelBtn,body.native #levelHint,body.native #zoo
     <button id="fsBtn" aria-label="全螢幕拍照"><svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/></svg><span id="fsLabel">全螢幕</span></button>
   </div>
   <div id="bottom">
-    <label class="side" id="albumBtn" for="file" role="button" tabindex="0">相簿<br>多選</label>
     <div id="zoomRow"><div class="seg">
       <button data-z="0.5" aria-label="0.5倍，13mm超廣角">0.5x<span class="mm">13mm</span></button><button data-z="1" aria-label="1倍，26mm主鏡頭">1x<span class="mm">26mm</span></button><button data-z="2" aria-label="2倍，52mm">2x<span class="mm">52mm</span></button>
     </div></div>
     <label id="shutter" for="nativeCam" role="button" tabindex="0" aria-label="拍照"></label>
-    <label class="side" id="aiEntry" for="file" role="button" tabindex="0">✨ 一鍵<br>修圖</label>
+    <label class="side" id="aiEntry" for="file" role="button" tabindex="0" aria-label="相簿修圖，選一張自動一鍵修圖，選多張批次修圖">✨ 相簿<br>修圖</label>
   </div>
 </div>
 <input type="file" class="fileInput" id="file" accept="image/*" multiple>
@@ -268,7 +279,7 @@ body.native #level,body.native #levelBtn,body.native #levelHint,body.native #zoo
     <div id="baLine"></div>
     <span class="baTag" id="tagB" style="left:10px">原圖</span>
     <span class="baTag" id="tagA" style="right:10px">修圖後</span>
-    <div id="cropFrame"><span id="cropTag"></span></div>
+    <div id="cropFrame" tabindex="0" role="slider" aria-label="裁切範圍，拖曳移動位置"><span id="cropTag"></span></div>
     <div id="wmMark">種籽團隊</div>
   </div>
   <div id="panel">
@@ -326,6 +337,22 @@ var stream=null, autoAI=false;
 var $=function(id){return document.getElementById(id)};
 var video=$("video");
 
+/* 記住設定：風格/濃淡/浮水印文字濃淡開關/下載格式/九宮格/焦段存
+   localStorage，關掉重開還在，同事不用每次重設。存取都包 try：
+   App 內建瀏覽器或無痕模式擋 localStorage 時就退回預設值，功能照常。 */
+var SETTINGS_KEY="seed-camera-settings-v1";
+var savedSettings={};
+try{savedSettings=JSON.parse(window.localStorage.getItem(SETTINGS_KEY)||"{}")||{}}catch(e){savedSettings={}}
+if(typeof savedSettings!=="object"||!savedSettings)savedSettings={};
+function saveSettings(patch){
+  for(var k in patch)savedSettings[k]=patch[k];
+  try{window.localStorage.setItem(SETTINGS_KEY,JSON.stringify(savedSettings))}catch(e){}
+}
+function savedNum(v,def,lo,hi){
+  v=parseFloat(v);return isNaN(v)?def:Math.max(lo,Math.min(hi,v));
+}
+function savedPick(v,list,def){return list.indexOf(v)>=0?v:def}
+
 /* 相機 */
 function msg(t,ms){var m=$("camMsg");m.textContent=t;m.style.display="block";clearTimeout(msg._t);msg._t=setTimeout(function(){m.style.display="none"},ms||3200)}
 /* 相機失敗診斷＋原生相機備援（公開連結給同事用的關鍵）：
@@ -377,6 +404,8 @@ function enterNativeFallback(){
 }
 var zoomMode=null, digitalZoom=1, currentKind="unknown", currentLabel="";
 var currentDeviceId=null, zoomCap=null, switching=false, userZoomed=false;
+/* 上次選的焦段：開相機直接套用（initCam 以 userZoomed 判斷），不偷偷變回 0.5x */
+if([0.5,1,2].indexOf(savedSettings.zoom)>=0){zoomMode=savedSettings.zoom;userZoomed=true}
 function updateZoomUI(){
   var btns=document.querySelectorAll("#zoomRow button");
   for(var i=0;i<btns.length;i++)
@@ -732,7 +761,7 @@ function setZoom(z,quiet){
       updateZoomUI();
       /* 抓不到 0.5x 是網頁相機的硬限制，明講並給替代做法，
          就算是一打開自動切換失敗也要讓使用者知道，不假裝 */
-      if(z===0.5)msg("這支手機的網頁相機抓不到 0.5x（13mm）超廣角，維持目前焦段。替代做法：先用 iPhone 相機 App 的 0.5x 拍，再點「一鍵修圖」選那張照片",5600);
+      if(z===0.5)msg("這支手機的網頁相機抓不到 0.5x（13mm）超廣角，維持目前焦段。替代做法：先用 iPhone 相機 App 的 0.5x 拍，再點「相簿修圖」選那張照片",5600);
       else if(!quiet)msg("切換失敗，維持目前焦段");
       return false;
     });
@@ -785,7 +814,7 @@ function initCam(){
 (function(){
   var btns=document.querySelectorAll("#zoomRow button");
   for(var i=0;i<btns.length;i++)(function(btn){
-    btn.onclick=function(){userZoomed=true;setZoom(parseFloat(btn.getAttribute("data-z")))};
+    btn.onclick=function(){userZoomed=true;var z=parseFloat(btn.getAttribute("data-z"));saveSettings({zoom:z});setZoom(z)};
   })(btns[i]);
 })();
 
@@ -1001,6 +1030,11 @@ if(typeof DeviceOrientationEvent!=="undefined"&&typeof DeviceOrientationEvent.re
 
 /* 拍照 / 相簿選圖 */
 var origCanvas=null, aiCanvas=null, baseAngle=0, basePersp=0;
+/* 裁切位置：黃框在照片裡的相對位置，x/y 各 0..1（0 貼左/上、1 貼右/下、
+   0.5 置中）。單張每張新照片重置置中；批次每張各自存 item.crop，
+   切換縮圖不互相污染。下載成品照這個偏移裁，所見即所得。 */
+var cropPos={x:0.5,y:0.5};
+function clampCrop(v){return Math.max(0,Math.min(1,v))}
 /* 下載成品狀態（修「下載下來是舊照片」）：
    舊版下載用固定檔名「照片-修圖.jpg」＋ data URL：iPhone 上下載
    只進「檔案」不進相簿、同名檔案混在一起，使用者回相簿看只剩
@@ -1027,6 +1061,7 @@ function showPreview(canvas,title,raw){
   rawFile=raw&&raw.file?raw.file:null;
   rawCanvas=raw&&raw.canvas?raw.canvas:null;
   origCanvas=canvas;aiCanvas=null;baseAngle=0;basePersp=0;rotatedCache={key:"",canvas:null};
+  cropPos={x:0.5,y:0.5};
   updateDlLabel();
   $("pvTitle").textContent=title;
   $("beforeImg").src=canvas.toDataURL("image/jpeg",0.92);
@@ -1071,11 +1106,10 @@ $("shutter").onclick=function(e){
   px.drawImage(c,0,0);
   showPreview(pv,"拍好了",{canvas:c});
 };
-$("albumBtn").onclick=function(){autoAI=false};
 /* 九宮格線開關：預設開啟，只切取景 overlay 顯示，不影響拍出的照片 */
-var gridOn=true;
+var gridOn=savedSettings.grid!==false;
 $("gridBtn").onclick=function(){
-  gridOn=!gridOn;
+  gridOn=!gridOn;saveSettings({grid:gridOn});
   $("grid").className=gridOn?"":"off";
   this.className=gridOn?"on":"";
   this.setAttribute("aria-pressed",gridOn?"true":"false");
@@ -1124,6 +1158,7 @@ $("file").onchange=function(){
   var files=Array.prototype.slice.call(this.files||[]);this.value="";
   if(!files.length){autoAI=false;return}
   if(files.length>1){autoAI=false;startBatch(files);return}
+  autoAI=true; /* 相簿修圖選 1 張：進預覽自動一鍵修圖，不用再按一次 */
   loadPhotoFile(files[0],"舊照片也能救");
 };
 /* 原生相機拍完：自動進一鍵修圖＋浮水印流程（openNativeCamera 已設 autoAI） */
@@ -1425,7 +1460,8 @@ function straightenCrop(src,deg,persp,maxDim){
    暗部曲線（gamma）、對比、飽和、黑位抬升（高級灰的霧感）。
    暖色系故意只做一半白平衡校正，保留室內暖光氛圍再加暖；
    冷色系壓黃偏藍，適合採光好的物件顯乾淨。 */
-var styleKey="natural", styleIntensity=0.8;
+var styleKey=savedPick(savedSettings.style,["natural","warm","cool","bright","gray"],"natural");
+var styleIntensity=savedNum(savedSettings.intensity,0.8,0,1);
 /*STYLE-CORE-START*/
 var STYLES={
   natural:{name:"自然",    wb:1.00,exp:142,gamma:0.86,contrast:0.10,sat:1.18,tempR:1.00,tempG:1.00,tempB:1.00,lift:0},
@@ -1659,9 +1695,69 @@ function baMove(e){
   var cx=e.touches?e.touches[0].clientX:e.clientX;
   setBA((cx-r.left)/r.width*100);
 }
+/* 黃框拖曳：按住黃框移動裁切位置（IG限動不再切掉天花板/地板）；
+   前後對比改拖中線的 ◂▸ 把手，或拖黃框外的暗區，兩者不打架。
+   偏移即時反映在黃框與浮水印位置，放開後同步進下載成品：
+   單張重備成品 blob，批次只重算這一張的成品（crop 進 export key）。 */
+var cropDrag=null;
+function commitCrop(){
+  if(batchMode&&activeBatchIndex>=0&&batchItems[activeBatchIndex]){
+    var it=batchItems[activeBatchIndex];
+    it.crop={x:cropPos.x,y:cropPos.y};it.exportReady=null;
+    scheduleBatchRefresh(false);
+  }
+  schedulePrepare();
+}
+$("cropFrame").addEventListener("pointerdown",function(e){
+  if(formatKey==="orig")return;
+  var pr=photoDisplayRect(),fr=cropDisplayRect();
+  if(!pr||!fr)return;
+  e.preventDefault();e.stopPropagation();
+  cropDrag={id:e.pointerId,sx:e.clientX,sy:e.clientY,px:cropPos.x,py:cropPos.y,
+            slackX:pr.w-fr.w,slackY:pr.h-fr.h,moved:false};
+  try{this.setPointerCapture(e.pointerId)}catch(err){}
+});
+$("cropFrame").addEventListener("dblclick",function(e){
+  e.preventDefault();cropPos={x:0.5,y:0.5};
+  updateCropFrame();updateWmMark();commitCrop();
+  $("aiStatus").textContent="裁切已回到置中";
+});
+$("cropFrame").addEventListener("keydown",function(e){
+  var step=e.shiftKey?0.01:0.05,used=true;
+  if(e.key==="ArrowLeft")cropPos.x=clampCrop(cropPos.x-step);
+  else if(e.key==="ArrowRight")cropPos.x=clampCrop(cropPos.x+step);
+  else if(e.key==="ArrowUp")cropPos.y=clampCrop(cropPos.y-step);
+  else if(e.key==="ArrowDown")cropPos.y=clampCrop(cropPos.y+step);
+  else used=false;
+  if(used){e.preventDefault();updateCropFrame();updateWmMark();commitCrop()}
+});
+$("baLine").addEventListener("pointerdown",function(e){
+  e.stopPropagation();baDrag=true;baMove(e);
+});
 $("baWrap").addEventListener("pointerdown",function(e){baDrag=true;baMove(e)});
-window.addEventListener("pointermove",function(e){if(baDrag)baMove(e)});
-window.addEventListener("pointerup",function(){baDrag=false});
+window.addEventListener("pointermove",function(e){
+  if(cropDrag&&e.pointerId===cropDrag.id){
+    var dx=e.clientX-cropDrag.sx,dy=e.clientY-cropDrag.sy;
+    if(Math.abs(dx)+Math.abs(dy)>3)cropDrag.moved=true;
+    if(cropDrag.slackX>1)cropPos.x=clampCrop(cropDrag.px+dx/cropDrag.slackX);
+    if(cropDrag.slackY>1)cropPos.y=clampCrop(cropDrag.py+dy/cropDrag.slackY);
+    updateCropFrame();updateWmMark();
+    return;
+  }
+  if(baDrag)baMove(e);
+});
+function endCropDrag(e){
+  if(cropDrag&&e.pointerId===cropDrag.id){
+    var moved=cropDrag.moved;cropDrag=null;
+    if(moved){
+      commitCrop();
+      $("aiStatus").textContent="裁切位置已調整，下載成品照黃框裁（雙擊黃框回置中）";
+    }
+  }
+  baDrag=false;
+}
+window.addEventListener("pointerup",endCropDrag);
+window.addEventListener("pointercancel",endCropDrag);
 
 /* 風格切換＋濃淡滑桿：修圖後切換即時重算預覽（不重偵測角度），
    修圖前先選好也可以，一鍵修圖直接套用；設定在這次使用期間記住，
@@ -1670,7 +1766,7 @@ window.addEventListener("pointerup",function(){baDrag=false});
   var btns=document.querySelectorAll("#styleRow button");
   for(var i=0;i<btns.length;i++)(function(btn){
     btn.onclick=function(){
-      styleKey=btn.getAttribute("data-style");
+      styleKey=btn.getAttribute("data-style");saveSettings({style:styleKey});
       for(var j=0;j<btns.length;j++){
         var on=btns[j]===btn;
         btns[j].className=on?"active":"";
@@ -1687,7 +1783,7 @@ window.addEventListener("pointerup",function(){baDrag=false});
 })();
 var intensityPending=false;
 $("styleIntensity").oninput=function(){
-  styleIntensity=parseInt(this.value,10)/100;
+  styleIntensity=parseInt(this.value,10)/100;saveSettings({intensity:styleIntensity});
   $("styleIntensityVal").textContent=this.value+"%";
   if(!aiDone||intensityPending)return;
   intensityPending=true;
@@ -1712,7 +1808,7 @@ var FORMATS={
   igpost: {name:"IG貼文",w:1080, h:1080},
   igstory:{name:"IG限動",w:1080, h:1920}
 };
-var formatKey="591";
+var formatKey=savedPick(savedSettings.format,["orig","591","rakuya","fb","igpost","igstory"],"591");
 function photoDisplayRect(){
   var c=aiCanvas||origCanvas, wrap=$("baWrap");
   if(!c||!wrap.clientWidth||!wrap.clientHeight)return null;
@@ -1727,7 +1823,7 @@ function cropDisplayRect(){
   if(!r)return null;
   var a=f.w/f.h, cw, ch;
   if(r.w/r.h>a){ch=r.h;cw=r.h*a}else{cw=r.w;ch=r.w/a}
-  return {x:r.x+(r.w-cw)/2,y:r.y+(r.h-ch)/2,w:cw,h:ch};
+  return {x:r.x+(r.w-cw)*cropPos.x,y:r.y+(r.h-ch)*cropPos.y,w:cw,h:ch};
 }
 function updateCropFrame(){
   var frame=$("cropFrame"), r=cropDisplayRect();
@@ -1735,7 +1831,9 @@ function updateCropFrame(){
   var f=FORMATS[formatKey];
   frame.style.left=r.x+"px";frame.style.top=r.y+"px";
   frame.style.width=r.w+"px";frame.style.height=r.h+"px";
-  $("cropTag").textContent=f.name+" "+f.w+"×"+f.h+" 裁切範圍";
+  var pr=photoDisplayRect();
+  var canDrag=pr&&(pr.w-r.w>4||pr.h-r.h>4);
+  $("cropTag").textContent=f.name+" "+f.w+"×"+f.h+(canDrag?" · 拖曳黃框移動裁切":" 裁切範圍");
   frame.style.display="block";
 }
 function updateDlLabel(){
@@ -1763,7 +1861,7 @@ function updateDlLabel(){
   var btns=document.querySelectorAll("#formatRow button");
   for(var i=0;i<btns.length;i++)(function(btn){
     btn.onclick=function(){
-      formatKey=btn.getAttribute("data-format");
+      formatKey=btn.getAttribute("data-format");saveSettings({format:formatKey});
       pendingDownload=false;
       for(var j=0;j<btns.length;j++){
         var on=btns[j]===btn;
@@ -1774,7 +1872,7 @@ function updateDlLabel(){
       var f=FORMATS[formatKey];
       $("aiStatus").textContent=formatKey==="orig"
         ?"原圖：原始檔直接下載，不拉正、不修圖、不加浮水印、不壓縮解析度"
-        :f.name+" "+f.w+"×"+f.h+"：黃框內置中裁切，套用拉正＋風格＋浮水印"+(aiDone?"":"（下載時會先自動修圖）");
+        :f.name+" "+f.w+"×"+f.h+"：黃框內就是下載畫面，可拖曳黃框移動裁切，套用拉正＋風格＋浮水印"+(aiDone?"":"（下載時會先自動修圖）");
       /* 切格式也要更新批次縮圖：原圖不加浮水印、其他格式才加，
          縮圖跟下載成品一致，不會看得到浮水印卻下載到沒有的 */
       schedulePrepare();batchSettingsChanged(true);
@@ -1786,7 +1884,9 @@ function updateDlLabel(){
    設定在這次使用期間記住，換照片不用重打。預覽是疊在照片實際範圍上的
    標記（object-fit:contain 有黑邊，不能貼容器角落），下載時才真的畫進
    照片，文字、濃淡、比例跟預覽一致 */
-var wmOn=true, wmText="種籽團隊", wmAlpha=0.88;
+var wmOn=savedSettings.wmOn!==false;
+var wmText=typeof savedSettings.wmText==="string"?savedSettings.wmText.slice(0,20):"種籽團隊";
+var wmAlpha=savedNum(savedSettings.wmAlpha,0.88,0.1,1);
 function wmActive(){return wmOn&&wmText.trim().length>0}
 /* 下載成品含不含浮水印的一句話標示（按鈕/狀態列共用） */
 function wmNote(){return formatKey==="orig"?"原圖不加浮水印":(wmActive()?"含浮水印":"浮水印已關")}
@@ -1808,7 +1908,7 @@ function updateWmMark(){
 }
 window.addEventListener("resize",function(){updateCropFrame();updateWmMark()});
 $("wmBtn").onclick=function(){
-  wmOn=!wmOn;
+  wmOn=!wmOn;saveSettings({wmOn:wmOn});
   this.className=wmOn?"on":"";
   this.setAttribute("aria-pressed",wmOn?"true":"false");
   this.textContent=wmOn?"浮水印 ✓":"浮水印";
@@ -1816,9 +1916,9 @@ $("wmBtn").onclick=function(){
   $("wmRow").style.display=wmOn?"flex":"none";
   updateWmMark();updateDlLabel();schedulePrepare();batchSettingsChanged(true);
 };
-$("wmTextInput").oninput=function(){wmText=this.value;updateWmMark();updateDlLabel();schedulePrepare();batchSettingsChanged(true)};
+$("wmTextInput").oninput=function(){wmText=this.value;saveSettings({wmText:wmText});updateWmMark();updateDlLabel();schedulePrepare();batchSettingsChanged(true)};
 $("wmOpacity").oninput=function(){
-  wmAlpha=parseInt(this.value,10)/100;
+  wmAlpha=parseInt(this.value,10)/100;saveSettings({wmAlpha:wmAlpha});
   $("wmOpacityVal").textContent=this.value+"%";
   updateWmMark();schedulePrepare();batchSettingsChanged(true);
 };
@@ -1852,34 +1952,35 @@ function withWatermark(src,snap){
    檔名帶到毫秒的時間戳，每次都不同名，不會跟舊檔混淆。 */
 var exportReady=null, origReady=null, prepareTimer=null;
 function fineVal(){return parseFloat($("fineRange").value||0)}
-function exportKey(){return [photoSeq,formatKey,baseAngle+fineVal(),basePersp,styleKey,styleIntensity,wmOn,wmText,wmAlpha].join("|")}
+function exportKey(){return [photoSeq,formatKey,baseAngle+fineVal(),basePersp,styleKey,styleIntensity,wmOn,wmText,wmAlpha,cropPos.x.toFixed(4),cropPos.y.toFixed(4)].join("|")}
 function origKey(){return String(photoSeq)}
-/* 置中 cover 裁切到精確目標尺寸：來源比例比目標寬就裁左右、
-   比目標高就裁上下，永遠置中，跟預覽黃框同一範圍；
-   來源像素不夠時放大補滿，輸出尺寸永遠精確等於格式尺寸 */
-function coverCropCanvas(src,tw,th){
+/* cover 裁切到精確目標尺寸：來源比例比目標寬就裁左右、比目標高就
+   裁上下，裁切位置依 pos（黃框拖曳的偏移，0.5=置中），跟預覽黃框
+   同一範圍；來源像素不夠時放大補滿，輸出尺寸永遠精確等於格式尺寸 */
+function coverCropCanvas(src,tw,th,pos){
   var scale=Math.max(tw/src.width,th/src.height);
   var sw=tw/scale, sh=th/scale;
+  var px=pos?clampCrop(pos.x):0.5, py=pos?clampCrop(pos.y):0.5;
   var c=document.createElement("canvas");c.width=tw;c.height=th;
   var x=c.getContext("2d");
   x.imageSmoothingEnabled=true;x.imageSmoothingQuality="high";
-  x.drawImage(src,(src.width-sw)/2,(src.height-sh)/2,sw,sh,0,0,tw,th);
+  x.drawImage(src,(src.width-sw)*px,(src.height-sh)*py,sw,sh,0,0,tw,th);
   return c;
 }
 function batchSnapshot(){
   return {formatKey:formatKey,styleKey:styleKey,styleIntensity:styleIntensity,
           wmOn:wmOn,wmText:wmText,wmAlpha:wmAlpha};
 }
-function finalEditedCanvasFor(canvas,angle,snap,persp){
+function finalEditedCanvasFor(canvas,angle,snap,persp,crop){
   snap=snap||batchSnapshot();
   var f=FORMATS[snap.formatKey];
   var rot=straightenCrop(canvas,angle,persp||0,2048);
   var cs=Math.max(f.w/rot.width,f.h/rot.height);
   var maxDim=Math.min(2048,Math.ceil(Math.max(rot.width,rot.height)*Math.min(1,cs)));
-  return withWatermark(coverCropCanvas(enhance(rot,maxDim,snap.styleKey,snap.styleIntensity),f.w,f.h),snap);
+  return withWatermark(coverCropCanvas(enhance(rot,maxDim,snap.styleKey,snap.styleIntensity),f.w,f.h,crop),snap);
 }
 function finalEditedCanvas(){
-  /* 下載成品現算：拉正＋目前風格＋濃淡 → 置中裁切到格式精確
+  /* 下載成品現算：拉正＋目前風格＋濃淡 → 依黃框位置裁切到格式精確
      尺寸 → 浮水印（字級以輸出寬為準，跟預覽黃框內一致）。
      調色在接近原解析度上跑（上限 2048 避免大圖卡頓），
      裁切縮放後尺寸精確，不多不少 */
@@ -1891,7 +1992,7 @@ function finalEditedCanvas(){
      代表來源像素本來就不夠，用滿原解析度再放大補齊 */
   var cs=Math.max(f.w/rot.width,f.h/rot.height);
   var maxDim=Math.min(2048,Math.ceil(Math.max(rot.width,rot.height)*Math.min(1,cs)));
-  return withWatermark(coverCropCanvas(enhance(rot,maxDim),f.w,f.h));
+  return withWatermark(coverCropCanvas(enhance(rot,maxDim),f.w,f.h,cropPos));
 }
 function canvasBlob(c,cb,q){
   if(c.toBlob)c.toBlob(function(b){cb(b)},'image/jpeg',q||0.94);
@@ -2101,8 +2202,10 @@ function batchFileName(item,snap){
   return prefix+"-"+batchStamp+"-"+String(idx).padStart(2,"0")+ext;
 }
 function batchExportKey(item,snap){
+  var cp=item.crop||{x:0.5,y:0.5};
   return [item.id,snap.formatKey,item.baseAngle+item.fine,item.persp||0,snap.styleKey,
-          snap.styleIntensity,snap.wmOn,snap.wmText,snap.wmAlpha].join("|");
+          snap.styleIntensity,snap.wmOn,snap.wmText,snap.wmAlpha,
+          cp.x.toFixed(4),cp.y.toFixed(4)].join("|");
 }
 function downscaleCanvas(src,maxDim){
   var scale=Math.min(1,maxDim/Math.max(src.width,src.height));
@@ -2122,25 +2225,144 @@ function makeBatchThumbs(item,canvas){
   if(formatKey!=="orig")after=withWatermark(after);
   item.thumbAfter=after.toDataURL("image/jpeg",0.82);
 }
+/* 批次排序/封面/刪除：縮圖可直接拖曳排序（手機觸控，touch-action:none
+   讓拖曳不被面板捲動吃掉；點按不移動仍是看單張），★ 把這張移到
+   第一張當封面，× 刪單張。順序一變，下載檔名序號跟著新順序走
+   （batchFileName 依目前 index 算，成品 blob 只改名不重算）。
+   修圖進行中先鎖住，避免處理迴圈的順序被抽換。 */
+var thumbDrag=null, suppressThumbClick=false;
+function batchItemIndexById(id){
+  for(var i=0;i<batchItems.length;i++)if(batchItems[i].id===id)return i;
+  return -1;
+}
+function afterBatchOrderChanged(msg,activeId){
+  shareQueue=null;$("shareCancelBtn").style.display="none";
+  batchGen++; /* 取消進行中的成品刷新，舊順序的檔名不能留 */
+  var snap=batchSnapshot();
+  batchItems.forEach(function(it){
+    if(it.exportReady)it.exportReady.name=batchFileName(it,snap);
+  });
+  if(activeId!==undefined&&activeId!==null)
+    activeBatchIndex=batchItemIndexById(activeId);
+  if(activeBatchIndex>=0&&batchItems[activeBatchIndex])
+    $("pvTitle").textContent="批次修圖 第"+(activeBatchIndex+1)+"/"+batchItems.length+"張";
+  renderBatchGrid();updateBatchReopen();updateDlLabel();
+  if(msg)batchStatus(msg);
+  scheduleBatchRefresh(false);
+}
+function moveBatchItem(from,to,msg){
+  if(from<0||to<0||from>=batchItems.length||to>=batchItems.length||from===to)return false;
+  saveActiveToItem();
+  var activeId=activeBatchIndex>=0&&batchItems[activeBatchIndex]
+    ?batchItems[activeBatchIndex].id:null;
+  var it=batchItems.splice(from,1)[0];
+  batchItems.splice(to,0,it);
+  afterBatchOrderChanged(msg,activeId);
+  return true;
+}
+function setBatchCover(i){
+  if(batchProcessing||i<=0||!batchItems[i])return;
+  moveBatchItem(i,0,"已設為封面（第 1 張），下載檔名序號 01 就是這張");
+}
+function deleteBatchItem(i){
+  if(batchProcessing||!batchItems[i])return;
+  saveActiveToItem();
+  var activeId=activeBatchIndex>=0&&batchItems[activeBatchIndex]
+    ?batchItems[activeBatchIndex].id:null;
+  var wasActive=batchItems[i].id===activeId;
+  batchItems.splice(i,1);
+  if(!batchItems.length){
+    batchGen++;batchMode=false;activeBatchIndex=-1;activeCanvasItemId=null;
+    shareQueue=null;pendingDownloadAll=false;
+    $("batchBox").className="";$("dlAllBtn").style.display="none";
+    $("shareCancelBtn").style.display="none";
+    $("preview").classList.remove("open");updateBatchReopen();
+    msg("批次照片已全部刪除");
+    return;
+  }
+  afterBatchOrderChanged("已刪除，剩 "+batchItems.length+" 張，順序與檔名序號已更新",
+                         wasActive?null:activeId);
+  if(wasActive)activateBatchItem(Math.min(i,batchItems.length-1));
+  batchStatus("已刪除，剩 "+batchItems.length+" 張，順序與檔名序號已更新");
+}
+function thumbPointerDown(e,item,el){
+  if(batchProcessing)return;
+  var t=e.target;
+  if(t&&(t.className==="bdel"||t.className==="bstar"||t.className==="bstar on"||t.className==="bdl"))return;
+  thumbDrag={id:e.pointerId,itemId:item.id,el:el,sx:e.clientX,sy:e.clientY,
+             active:false,target:-1};
+  try{el.setPointerCapture(e.pointerId)}catch(err){}
+}
+window.addEventListener("pointermove",function(e){
+  if(!thumbDrag||e.pointerId!==thumbDrag.id)return;
+  var dx=e.clientX-thumbDrag.sx,dy=e.clientY-thumbDrag.sy;
+  if(!thumbDrag.active){
+    if(Math.sqrt(dx*dx+dy*dy)<10)return;
+    thumbDrag.active=true;
+    thumbDrag.el.classList.add("dragging");
+    batchStatus("拖到想要的位置放開，順序照這樣下載");
+  }
+  thumbDrag.el.style.transform="translate("+dx+"px,"+dy+"px) scale(1.06)";
+  var kids=$("batchGrid").children,target=-1,best=1e18;
+  for(var i=0;i<kids.length;i++){
+    if(kids[i]===thumbDrag.el)continue;
+    var r=kids[i].getBoundingClientRect();
+    var cx=r.left+r.width/2,cy=r.top+r.height/2;
+    var d=(e.clientX-cx)*(e.clientX-cx)+(e.clientY-cy)*(e.clientY-cy);
+    if(d<best){best=d;target=i}
+  }
+  thumbDrag.target=target;
+  for(var j=0;j<kids.length;j++)
+    kids[j].classList.toggle("dropTarget",j===target&&kids[j]!==thumbDrag.el);
+});
+function endThumbDrag(e,cancelled){
+  if(!thumbDrag||e.pointerId!==thumbDrag.id)return;
+  var d=thumbDrag;thumbDrag=null;
+  d.el.style.transform="";d.el.classList.remove("dragging");
+  var kids=$("batchGrid").children;
+  for(var j=0;j<kids.length;j++)kids[j].classList.remove("dropTarget");
+  if(!d.active)return;
+  suppressThumbClick=true;
+  setTimeout(function(){suppressThumbClick=false},400);
+  if(cancelled)return;
+  var from=batchItemIndexById(d.itemId);
+  if(d.target>=0&&d.target!==from)
+    moveBatchItem(from,d.target,"已移到第 "+(d.target+1)+" 張，全部下載照這個順序");
+  else renderBatchGrid();
+}
+window.addEventListener("pointerup",function(e){endThumbDrag(e,false)});
+window.addEventListener("pointercancel",function(e){endThumbDrag(e,true)});
 function renderBatchGrid(){
   var grid=$("batchGrid");grid.innerHTML="";
   batchItems.forEach(function(item,i){
     var b=document.createElement("button");
     b.className="bthumb "+item.status+(i===activeBatchIndex?" active":"");
-    b.setAttribute("aria-label","第"+(i+1)+"張"+(item.status==="done"?"，已修好":""));
+    b.setAttribute("aria-label","第"+(i+1)+"張"+(i===0?"，封面":"")
+      +(item.status==="done"?"，已修好":"")+"，拖曳可排序");
     var state=item.status==="done"?"✓":item.status==="error"?"讀不到":
               item.status==="processing"?"修圖中":"等待";
-    var html='<span class="bnum">'+(i+1)+'</span><span class="bstate">'+state+'</span>';
+    var html='<span class="bnum'+(i===0?" cover":"")+'">'+(i===0?"封面":(i+1))+'</span>';
+    if(batchProcessing||item.status!=="done")
+      html+='<span class="bstate">'+state+'</span>';
+    else
+      html+='<span class="bdel" role="button" aria-label="刪除第'+(i+1)+'張">×</span>';
     if(item.thumbAfter||item.thumbBefore)
-      html+='<img alt="" src="'+(item.thumbAfter||item.thumbBefore)+'">';
+      html+='<img alt="" draggable="false" src="'+(item.thumbAfter||item.thumbBefore)+'">';
     else html+='<span class="bwait">照片 '+(i+1)+'</span>';
+    if(!batchProcessing&&item.status==="done")
+      html+='<span class="bstar'+(i===0?" on":"")+'" role="button" aria-label="'
+        +(i===0?"目前封面":"設第"+(i+1)+"張為封面")+'">★</span>';
     if(item.status==="done")
       html+='<span class="bdl" role="button" aria-label="下載第'+(i+1)+'張">⬇</span>';
     b.innerHTML=html;
+    b.addEventListener("pointerdown",function(e){thumbPointerDown(e,item,b)});
     b.onclick=function(e){
-      if(e.target&&e.target.className==="bdl"){
-        e.stopPropagation();downloadBatchItem(i);return;
-      }
+      if(suppressThumbClick)return;
+      var cn=e.target?e.target.className:"";
+      if(cn==="bdl"){e.stopPropagation();downloadBatchItem(i);return}
+      if(cn==="bdel"){e.stopPropagation();deleteBatchItem(i);return}
+      if(cn==="bstar"){e.stopPropagation();setBatchCover(i);return}
+      if(cn==="bstar on"){e.stopPropagation();return}
       activateBatchItem(i);
     };
     grid.appendChild(b);
@@ -2153,6 +2375,7 @@ function saveActiveToItem(){
     batchItems[activeBatchIndex].fine=fineVal();
     batchItems[activeBatchIndex].baseAngle=baseAngle;
     batchItems[activeBatchIndex].persp=basePersp;
+    batchItems[activeBatchIndex].crop={x:cropPos.x,y:cropPos.y};
   }
 }
 var activateToken=0;
@@ -2177,6 +2400,8 @@ function activateBatchItem(i,canvasOpt){
     origCanvas=canvas;rawFile=item.file;rawCanvas=null;
     activeCanvasItemId=item.id;
     baseAngle=item.baseAngle;basePersp=item.persp||0;
+    if(!item.crop)item.crop={x:0.5,y:0.5};
+    cropPos={x:item.crop.x,y:item.crop.y};
     $("fineRange").value=item.fine;
     $("fineVal").textContent=(item.fine>0?"+":"")+Number(item.fine).toFixed(1)+"°";
     $("beforeImg").src=canvas.toDataURL("image/jpeg",0.92);
@@ -2220,7 +2445,7 @@ async function startBatch(files){
     +p(d.getHours())+p(d.getMinutes())+p(d.getSeconds())+"-"+p(d.getMilliseconds(),3);
   batchItems=files.map(function(f,i){
     return {id:gen+"-"+i,file:f,status:"pending",baseAngle:0,persp:0,fine:0,tilt:0,conf:0,
-            thumbBefore:"",thumbAfter:"",exportReady:null};
+            crop:{x:0.5,y:0.5},thumbBefore:"",thumbAfter:"",exportReady:null};
   });
   batchMode=true;activeBatchIndex=-1;activeCanvasItemId=null;
   shareQueue=null;pendingDownloadAll=false;batchSettingsDirty=false;
@@ -2262,9 +2487,10 @@ async function startBatch(files){
     await batchYield();
   }
   batchProcessing=false;
+  renderBatchGrid(); /* 修完才解鎖拖曳/★封面/×刪除，縮圖要重繪才看得到 */
   var ok=batchDoneCount(),bad=batchItems.length-ok;
   batchStatus(ok+" 張修好了（"+wmNote()+"）"+(bad?"（"+bad+" 張讀不到，已跳過）":"")
-    +"，點縮圖看單張、⬇逐張下載");
+    +"，拖曳縮圖排序、★設封面、×刪除");
   $("aiStatus").textContent="批次完成："+ok+" 張已拉正＋"+STYLES[styleKey].name+"風格";
   updateDlLabel();
   scheduleBatchRefresh(batchSettingsDirty);
@@ -2305,7 +2531,7 @@ async function refreshBatch(thumbs){
         if(gen!==batchGen){batchRefreshing=false;return}
         if(needThumb)makeBatchThumbs(item,canvas);
         if(needExport){
-          var blob=await new Promise(function(res){canvasBlob(finalEditedCanvasFor(canvas,item.baseAngle+item.fine,snap,item.persp||0),res)});
+          var blob=await new Promise(function(res){canvasBlob(finalEditedCanvasFor(canvas,item.baseAngle+item.fine,snap,item.persp||0,item.crop),res)});
           if(gen!==batchGen){batchRefreshing=false;return}
           if(blob)item.exportReady={key:key,blob:blob,name:batchFileName(item,snap)};
         }
@@ -2316,8 +2542,9 @@ async function refreshBatch(thumbs){
     doneN++;batchProgress(doneN,items.length);
   }
   batchRefreshing=false;
+  if(!thumbDrag)renderBatchGrid();
   var ok=batchDoneCount();
-  batchStatus(ok+" 張修好了（"+wmNote()+"），點縮圖看單張、⬇逐張下載");
+  batchStatus(ok+" 張修好了（"+wmNote()+"），拖曳縮圖排序、★設封面、×刪除");
   updateDlLabel();
   if(pendingDownloadAll){
     pendingDownloadAll=false;
@@ -2344,7 +2571,7 @@ function downloadBatchItem(i){
   }
   if(item.exportReady&&item.exportReady.key===key){
     deliverBlob(item.exportReady.blob,FORMATS[snap.formatKey].name,".jpg",
-      {name:item.exportReady.name,onStatus:onStatus});
+      {name:batchFileName(item,snap),onStatus:onStatus});
     return;
   }
   batchStatus("準備第"+(i+1)+"張的下載檔…");
@@ -2364,7 +2591,7 @@ function batchFiles(){
   var snap=batchSnapshot();
   return batchItems.filter(function(it){return it.status==="done"}).map(function(it){
     var blob=snap.formatKey==="orig"?it.file:it.exportReady.blob;
-    var name=snap.formatKey==="orig"?batchFileName(it,snap):it.exportReady.name;
+    var name=batchFileName(it,snap);
     return new File([blob],name,{type:blob.type||"image/jpeg"});
   });
 }
@@ -2473,9 +2700,15 @@ window.__seedBatch=function(){
   var snap=batchSnapshot();
   return {count:batchItems.length,done:batchDoneCount(),processing:batchProcessing,
     refreshing:batchRefreshing,ready:batchExportsReady(),active:activeBatchIndex,
+    ids:batchItems.map(function(it){return it.id}),
+    crops:batchItems.map(function(it){return it.crop?{x:it.crop.x,y:it.crop.y}:null}),
     names:batchItems.filter(function(it){return it.status==="done"})
-      .map(function(it){return snap.formatKey==="orig"?batchFileName(it,snap)
-        :(it.exportReady?it.exportReady.name:null)})};
+      .map(function(it){return batchFileName(it,snap)})};
+};
+window.__seedSettings=function(){
+  return {saved:savedSettings,styleKey:styleKey,styleIntensity:styleIntensity,
+    formatKey:formatKey,wmOn:wmOn,wmText:wmText,wmAlpha:wmAlpha,
+    gridOn:gridOn,zoomMode:zoomMode,cropPos:{x:cropPos.x,y:cropPos.y}};
 };
 
 /* 全螢幕拍照：取景畫面本來就鋪滿 100dvh、按鈕浮在畫面上；
@@ -2559,6 +2792,38 @@ window.addEventListener("appinstalled",closeFsGuide);
   });
 });
 updateFsBtn();
+/* 把記住的設定套回介面：按鈕亮燈、滑桿位置、浮水印文字都跟上次一樣，
+   下載按鈕標示也先講清楚（含不含浮水印、哪種格式） */
+(function applySavedSettingsUI(){
+  $("grid").className=gridOn?"":"off";
+  var gb=$("gridBtn");
+  gb.className=gridOn?"on":"";
+  gb.setAttribute("aria-pressed",gridOn?"true":"false");
+  updateZoomUI();
+  var sb=document.querySelectorAll("#styleRow button");
+  for(var i=0;i<sb.length;i++){
+    var on=sb[i].getAttribute("data-style")===styleKey;
+    sb[i].className=on?"active":"";
+    sb[i].setAttribute("aria-pressed",on?"true":"false");
+  }
+  $("styleIntensity").value=Math.round(styleIntensity*100);
+  $("styleIntensityVal").textContent=Math.round(styleIntensity*100)+"%";
+  var fb=document.querySelectorAll("#formatRow button");
+  for(var j=0;j<fb.length;j++){
+    var fon=fb[j].getAttribute("data-format")===formatKey;
+    fb[j].className=fon?"active":"";
+    fb[j].setAttribute("aria-pressed",fon?"true":"false");
+  }
+  var wb=$("wmBtn");
+  wb.className=wmOn?"on":"";
+  wb.setAttribute("aria-pressed",wmOn?"true":"false");
+  wb.textContent=wmOn?"浮水印 ✓":"浮水印";
+  $("wmRow").style.display=wmOn?"flex":"none";
+  $("wmTextInput").value=wmText;
+  $("wmOpacity").value=Math.round(wmAlpha*100);
+  $("wmOpacityVal").textContent=Math.round(wmAlpha*100)+"%";
+  updateDlLabel();
+})();
 /* 實測用：全螢幕狀態查詢（不影響介面） */
 window.__seedFs=function(){
   return {standalone:isStandalone(),supported:fsSupported(),
