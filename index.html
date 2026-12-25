@@ -1434,51 +1434,129 @@ var STYLES={
   bright: {name:"明亮通透",wb:0.90,exp:152,gamma:0.80,contrast:0.05,sat:1.13,tempR:0.99,tempG:1.01,tempB:1.04,lift:4},
   gray:   {name:"高級灰",  wb:0.85,exp:134,gamma:0.90,contrast:0.15,sat:0.70,tempR:0.97,tempG:1.00,tempB:1.05,lift:12}
 };
-/* 純像素運算（不碰 canvas）：白平衡＋曝光＋色溫 → 暗部曲線/黑位/對比
-   （折進 256 格 LUT，滑桿拖動時夠快）→ 飽和 → 依濃淡與原圖混合 → 銳化。
-   d 是 RGBA 陣列，就地修改後回傳。 */
+/* 亮度自動分級：先掃直方圖分級，再依分級給曲線參數（連續調整，
+   不是硬切換，分級邊界不會跳）。舊版只看平均亮度：窗戶亮就以為
+   整張夠亮、室內還是暗；拉亮又把高光推到 255 死白。新版：
+   - 暗房（中位數低、高光少）：曝光增益拉中間調＋暗部提亮曲線，
+     高光肩部保護，拉亮不過曝
+   - 逆光高對比（暗部多＋高光多＋動態範圍大）：增益壓住不硬拉，
+     改提暗部＋高光肩部壓縮，窗戶保留層次不死白
+   - 偏亮：增益略降＋壓高光，暗部微提
+   - 正常：只微調
+   白平衡只用中間調像素估（窗戶/死黑不污染），飽和與銳化在暗房
+   自動收斂免得放大噪點。單張/批次/下載成品都走 enhancePixels，
+   分級一律套用；風格與濃淡在其上疊加（濃淡 0% 只拉正不調色）。 */
+var lastGrade=null;
+function clampNum(v,lo,hi){return v<lo?lo:v>hi?hi:v}
+function analyzeExposure(d){
+  var hist=new Float64Array(256),cnt=0;
+  var mr=0,mg=0,mb=0,mcnt=0,sr=0,sg=0,sb=0;
+  for(var i=0;i<d.length;i+=16){
+    var r=d[i],g=d[i+1],b=d[i+2];
+    var lum=0.299*r+0.587*g+0.114*b;
+    hist[Math.max(0,Math.min(255,Math.round(lum)))]++;cnt++;
+    sr+=r;sg+=g;sb+=b;
+    if(lum>=55&&lum<=205){mr+=r;mg+=g;mb+=b;mcnt++}
+  }
+  function pct(q){
+    var need=cnt*q,acc=0;
+    for(var v=0;v<256;v++){acc+=hist[v];if(acc>=need)return v}
+    return 255;
+  }
+  function frac(lo,hi){var s=0;for(var v=lo;v<=hi;v++)s+=hist[v];return cnt?s/cnt:0}
+  var med=pct(0.5),p90=pct(0.9),p98=pct(0.98);
+  var shadow=frac(0,69),high=frac(216,255);
+  var darkness=clampNum((125-med)/75,0,1);
+  var brightness=clampNum((med-150)/70,0,1);
+  var backlit=Math.pow(clampNum(high/0.18,0,1)*clampNum(shadow/0.32,0,1)
+                       *clampNum((p90-med)/115,0,1),0.6);
+  var hiRisk=clampNum((p98-228)/26,0,1)*clampNum(high/0.12,0,1);
+  var key=(high>=0.07&&shadow>=0.16&&p90-med>=80)?"backlit"
+         :(med<92&&high<0.07)?"dark"
+         :(med>172)?"bright":"normal";
+  var useMid=mcnt>=cnt*0.08;
+  return {key:key,med:med,p90:p90,p98:p98,shadow:shadow,high:high,
+    darkness:darkness,brightness:brightness,backlit:backlit,hiRisk:hiRisk,
+    wbR:(useMid?mr/mcnt:sr/cnt),wbG:(useMid?mg/mcnt:sg/cnt),wbB:(useMid?mb/mcnt:sb/cnt)};
+}
+function gradeNote(){
+  if(!lastGrade)return "已提亮＋白平衡校正";
+  if(!lastGrade.applied)return "濃淡 0%：只拉正、不調色";
+  return {dark:"偵測暗房：已拉亮暗部＋中間調，高光有保護不過曝",
+          backlit:"偵測逆光：已壓高光＋提暗部，窗戶不死白",
+          bright:"這張偏亮：已壓住高光不過曝，暗部微提",
+          normal:"亮度正常：微調提亮＋白平衡"}[lastGrade.key];
+}
+function gradeShort(){
+  if(!lastGrade||!lastGrade.applied)return "";
+  return {dark:"暗房拉亮",backlit:"逆光壓高光提暗部",
+          bright:"偏亮壓高光",normal:"亮度正常微調"}[lastGrade.key];
+}
+/* 純像素運算（不碰 canvas）：直方圖分級 → 白平衡＋曝光增益＋色溫
+   → 暗部曲線/對比/高光肩部（折進三通道 LUT，滑桿拖動時夠快）
+   → 飽和 → 依濃淡與原圖混合 → 銳化。d 是 RGBA 陣列，就地修改。 */
 function enhancePixels(d,w,h,key,t){
   var st=STYLES[key]||STYLES.natural;
   t=Math.max(0,Math.min(1,t));
+  var an=analyzeExposure(d);
+  lastGrade={key:an.key,applied:t>0,med:an.med,backlit:an.backlit,darkness:an.darkness};
   if(t===0)return d;
-  var sr=0,sg=0,sb=0,sl=0;
-  for(var i=0;i<d.length;i+=16){sr+=d[i];sg+=d[i+1];sb+=d[i+2];sl+=0.299*d[i]+0.587*d[i+1]+0.114*d[i+2]}
-  var cnt=d.length/16, mr=sr/cnt,mg=sg/cnt,mb=sb/cnt,ml=sl/cnt;
-  var gray=(mr+mg+mb)/3;
+  var gray=(an.wbR+an.wbG+an.wbB)/3;
   function wbGain(mean,lo,hi){
     var full=Math.max(lo,Math.min(hi,gray/Math.max(mean,1)));
     return 1+(full-1)*st.wb;
   }
-  var exposure=Math.max(0.95,Math.min(1.55,st.exp/Math.max(ml,1)));
-  var kr=wbGain(mr,0.82,1.22)*exposure*st.tempR;
-  var kg=wbGain(mg,0.85,1.15)*exposure*st.tempG;
-  var kb=wbGain(mb,0.82,1.28)*exposure*st.tempB;
-  var lut=new Float32Array(256);
-  for(var v=0;v<256;v++){
-    var gv=255*Math.pow(v/255,st.gamma);
-    gv=gv*(1-st.lift/255)+st.lift;
-    lut[v]=gv+(gv-128)*st.contrast;
+  /* 曝光增益看中位數（不受窗戶/死黑拉偏）；高光風險高時壓低上限，
+     暗房/逆光再收斂一點，因為下面的暗部曲線還會再提一截 */
+  var cap=1.85-0.55*an.hiRisk-0.30*an.backlit;
+  var gain=clampNum(st.exp*1.02/Math.max(an.med,24),0.94,cap);
+  if(gain>1)gain=1+(gain-1)*(1-0.35*an.darkness-0.25*an.backlit);
+  var kr=wbGain(an.wbR,0.82,1.22)*gain*st.tempR;
+  var kg=wbGain(an.wbG,0.85,1.15)*gain*st.tempG;
+  var kb=wbGain(an.wbB,0.82,1.28)*gain*st.tempB;
+  var gamma=clampNum(st.gamma+0.10*an.brightness-0.13*an.darkness-0.06*an.backlit,0.64,1.0);
+  var shadowAmt=Math.min(0.44,0.04+0.26*an.darkness+0.26*an.backlit);
+  var knee=0.90-0.13*an.backlit-0.04*an.hiRisk-0.02*an.darkness;
+  var ceil=0.998-0.045*an.backlit-0.010*an.hiRisk;
+  var contrast=st.contrast*(1-0.55*an.backlit)*(1-0.35*an.darkness)*(1-0.30*an.brightness);
+  var lift=st.lift+4*an.backlit+2*an.darkness;
+  /* 三通道各一張 LUT：增益折進 LUT，高光不先被 clamp 到 255
+     丟掉層次，交給肩部曲線慢慢壓 */
+  function buildLut(k){
+    var lut=new Float32Array(256);
+    for(var v=0;v<256;v++){
+      var x=v/255*k;
+      var y=x<=1?Math.pow(Math.max(x,0),gamma):1+(x-1)*0.55;
+      if(y<1)y+=shadowAmt*Math.pow(Math.max(1-y,0),1.6)*Math.sqrt(Math.max(y,0)+0.02);
+      if(y>0&&y<1)y+=contrast*3.0*y*(1-y)*(y-0.48);
+      y=y*(1-lift/255)+lift/255;
+      if(y>knee)y=knee+(ceil-knee)*Math.tanh((y-knee)/(ceil-knee));
+      lut[v]=y*255;
+    }
+    return lut;
   }
-  var sat=st.sat;
+  var lutR=buildLut(kr),lutG=buildLut(kg),lutB=buildLut(kb);
+  var sat=st.sat>1?1+(st.sat-1)*(1-0.35*an.darkness-0.20*an.backlit):st.sat;
+  function softHi(v){return v>250?250+(v-250)*0.2:v}
   for(var j=0;j<d.length;j+=4){
     var r0=d[j],g0=d[j+1],b0=d[j+2];
-    var r=lut[Math.max(0,Math.min(255,Math.round(r0*kr)))];
-    var g2=lut[Math.max(0,Math.min(255,Math.round(g0*kg)))];
-    var b=lut[Math.max(0,Math.min(255,Math.round(b0*kb)))];
+    var r=lutR[r0],g2=lutG[g0],b=lutB[b0];
     var lum=0.299*r+0.587*g2+0.114*b;
-    r=lum+(r-lum)*sat; g2=lum+(g2-lum)*sat; b=lum+(b-lum)*sat;
-    d[j]  =Math.max(0,Math.min(255,r0+(r-r0)*t));
-    d[j+1]=Math.max(0,Math.min(255,g0+(g2-g0)*t));
-    d[j+2]=Math.max(0,Math.min(255,b0+(b-b0)*t));
+    r=lum+(r-lum)*sat;g2=lum+(g2-lum)*sat;b=lum+(b-lum)*sat;
+    d[j]  =softHi(r0+(r-r0)*t);
+    d[j+1]=softHi(g0+(g2-g0)*t);
+    d[j+2]=softHi(b0+(b-b0)*t);
   }
-  /* 銳化強度跟著濃淡走：0% 完全不動原圖，100% 同舊版力道 */
-  var center=1+0.9*t, side=0.225*t;
+  /* 銳化跟濃淡走，暗房/逆光再收斂免得把噪點銳出來；
+     銳化過衝的高光邊緣同樣軟壓，不出死白光暈 */
+  var sharpT=t*(1-0.45*an.darkness-0.20*an.backlit);
+  var center=1+0.9*sharpT,side=0.225*sharpT;
   var s2=new Uint8ClampedArray(d);
   for(var yy=1;yy<h-1;yy++)for(var xx=1;xx<w-1;xx++){
     var idx=(yy*w+xx)*4;
     for(var ch=0;ch<3;ch++){
       var vv=s2[idx+ch]*center-(s2[idx-4+ch]+s2[idx+4+ch]+s2[idx-w*4+ch]+s2[idx+w*4+ch])*side;
-      d[idx+ch]=Math.max(0,Math.min(255,vv));
+      d[idx+ch]=softHi(vv);
     }
   }
   return d;
@@ -1519,7 +1597,7 @@ $("aiBtn").onclick=function(){
     $("aiStatus").textContent="這張還在排隊修圖，修好會自動顯示";return;
   }btn.disabled=true;aiProcessing=true;
   var seq=photoSeq;
-  var steps=["偵測牆壁歪斜角度…","自動拉正水平垂直…","校正白平衡、提亮暗部…","增強清晰與色彩…"];
+  var steps=["偵測牆壁歪斜角度…","自動拉正水平垂直…","分析亮度分級（暗房/逆光）…","增強清晰與色彩…"];
   var i=0;$("aiStatus").textContent=steps[0];
   var timer=setInterval(function(){i++;if(i<steps.length)$("aiStatus").textContent=steps[i]},220);
   setTimeout(function(){
@@ -1537,11 +1615,11 @@ $("aiBtn").onclick=function(){
     var perspNote=Math.abs(basePersp)>=0.7
       ?"上下透視也拉正了（牆面往"+(basePersp>0?"上":"下")+"匯聚 "+Math.abs(basePersp).toFixed(1)+"°），":"";
     $("aiStatus").textContent=det.conf<1.25
-      ?"完成：這張找不到明顯的牆壁線條，角度沒動（已提亮＋白平衡）。還歪的話用下方「微調拉正」"
+      ?"完成：這張找不到明顯的牆壁線條，角度沒動。"+gradeNote()+"。還歪的話用下方「微調拉正」"
       :Math.abs(tilt)>=0.3||perspNote
         ?"完成："+(Math.abs(tilt)>=0.3?"偵測到歪 "+Math.abs(tilt).toFixed(1)+"°，":"")
-          +perspNote+"已依水平線＋垂直線雙基準拉正＋提亮。拖中線看前後對比"
-        :"完成：角度本來就正，已提亮＋白平衡校正。拖中線看前後對比";
+          +perspNote+"已依水平線＋垂直線雙基準拉正。"+gradeNote()+"。拖中線看前後對比"
+        :"完成：角度本來就正。"+gradeNote()+"。拖中線看前後對比";
     btn.textContent="✨ 重新修圖";btn.disabled=false;
     if(batchMode&&activeBatchIndex>=0&&batchItems[activeBatchIndex]){
       var it=batchItems[activeBatchIndex];
@@ -1599,8 +1677,9 @@ window.addEventListener("pointerup",function(){baDrag=false});
         btns[j].setAttribute("aria-pressed",on?"true":"false");
       }
       if(aiDone){
-        $("aiStatus").textContent="風格："+STYLES[styleKey].name+" · 濃淡 "+Math.round(styleIntensity*100)+"%";
         renderAfter();
+        $("aiStatus").textContent="風格："+STYLES[styleKey].name+" · 濃淡 "+Math.round(styleIntensity*100)+"%"
+          +(gradeShort()?" · "+gradeShort():"");
       }
       batchSettingsChanged(true);
     };
@@ -1614,8 +1693,9 @@ $("styleIntensity").oninput=function(){
   intensityPending=true;
   requestAnimationFrame(function(){
     intensityPending=false;
-    $("aiStatus").textContent="風格："+STYLES[styleKey].name+" · 濃淡 "+Math.round(styleIntensity*100)+"%";
     renderAfter();
+    $("aiStatus").textContent="風格："+STYLES[styleKey].name+" · 濃淡 "+Math.round(styleIntensity*100)+"%"
+      +(gradeShort()?" · "+gradeShort():"");
   });
 };
 
@@ -2110,11 +2190,11 @@ function activateBatchItem(i,canvasOpt){
       var pNote=Math.abs(item.persp||0)>=0.7
         ?"上下透視也拉正了（匯聚 "+Math.abs(item.persp).toFixed(1)+"°），":"";
       $("aiStatus").textContent=item.conf<1.25
-        ?"第"+(i+1)+"張：找不到明顯牆壁線條，角度沒動（已提亮＋白平衡）"
+        ?"第"+(i+1)+"張：找不到明顯牆壁線條，角度沒動。"+gradeNote()
         :Math.abs(item.tilt)>=0.3||pNote
           ?"第"+(i+1)+"張："+(Math.abs(item.tilt)>=0.3?"偵測到歪 "+Math.abs(item.tilt).toFixed(1)+"°，":"")
-            +pNote+"已依水平線＋垂直線雙基準拉正＋提亮"
-          :"第"+(i+1)+"張：角度本來就正，已提亮＋白平衡校正";
+            +pNote+"已依水平線＋垂直線雙基準拉正。"+gradeNote()
+          :"第"+(i+1)+"張：角度本來就正。"+gradeNote();
     }else{
       aiDone=false;
       $("afterImg").style.display="none";$("baLine").style.display="none";
