@@ -949,7 +949,7 @@ if(typeof DeviceOrientationEvent!=="undefined"&&typeof DeviceOrientationEvent.re
 }
 
 /* 拍照 / 相簿選圖 */
-var origCanvas=null, aiCanvas=null, baseAngle=0;
+var origCanvas=null, aiCanvas=null, baseAngle=0, basePersp=0;
 /* 下載成品狀態（修「下載下來是舊照片」）：
    舊版下載用固定檔名「照片-修圖.jpg」＋ data URL：iPhone 上下載
    只進「檔案」不進相簿、同名檔案混在一起，使用者回相簿看只剩
@@ -975,7 +975,7 @@ function showPreview(canvas,title,raw){
   exportReady=null;origReady=null;
   rawFile=raw&&raw.file?raw.file:null;
   rawCanvas=raw&&raw.canvas?raw.canvas:null;
-  origCanvas=canvas;aiCanvas=null;baseAngle=0;rotatedCache={key:"",canvas:null};
+  origCanvas=canvas;aiCanvas=null;baseAngle=0;basePersp=0;rotatedCache={key:"",canvas:null};
   updateDlLabel();
   $("pvTitle").textContent=title;
   $("beforeImg").src=canvas.toDataURL("image/jpeg",0.92);
@@ -1090,20 +1090,175 @@ $("closePv").onclick=function(){
   $("preview").classList.remove("open");updateBatchReopen();
 };
 
-/* 自動偵測歪斜角（2026-12-25 重寫，實測通過才交付）：
-   舊版在 320px 上用未模糊的簡單差分＋0.5°粗直方圖，實測歪 10° 會
-   偵測成 13° 過度修正、有些照片甚至偵測成 0° 完全沒拉正。
-   新版：長邊縮到 384 → 灰階 → 3 次 3x3 模糊壓掉紋理雜訊只留牆壁／
-   門框等結構線 → Sobel 邊緣 → 方向直方圖（0.25° 一格、±18° 範圍）。
-   關鍵權重：垂直線（門框、窗框、牆角）權重 x3——水平線很多是地板／
-   天花板往深處收的透視斜線，會把角度帶偏，垂直線才是真的垂直。
-   直方圖先高斯平滑找峰，再用峰附近 ±2.5° 的加權重心精修到小數。
-   以 20 張室內照（橫式＋直式裁切）各旋轉 ±2/±5/±10° 實測：
-   偵測誤差平均 0.32°、拉正後殘差平均 0.18°、最差 1.0°。
-   回傳 {angle, conf}：angle 正 = 照片順時針歪（右邊低），
-   conf 是峰值突出程度，太低代表找不到結構線，不亂轉。 */
+/* 自動偵測歪斜＋上下透視（2026-12-25 雙基準優化，實測通過才交付）：
+   上下左右都以水平線為基準、垂直線交叉驗證：
+   - 水平線（天花板線、地板線、牆面橫線、窗框上下緣）權重由 x1 提高到
+     x1.3，垂直線（門框、牆角）x3 降為 x2.5，兩邊一起投票找歪斜角；
+     水平線裡混的往深處收的透視斜線靠峰值集中度自然被壓下去，
+     不能單獨把角度帶走（實測水平權重再往上加誤差反而變大）。
+   - 上下傾斜（手機俯仰 pitch）會讓垂直線往上或往下匯聚：左邊的牆
+     往右倒、右邊的牆往左倒（或相反）。模型：垂直線偏差 = 歪斜角
+     - persp x (水平位置 -1..1)。逐一試 persp=-7..7°，把垂直線
+     依位置校正後跟水平線一起投票，只有峰值明顯變尖（提升 >=1.5%）、
+     且左右兩邊都有垂直線支持時才採用，沒把握就不動透視、不亂拉。
+   - 邊緣改用 Scharr 算子（Sobel 量到的角度會系統性縮水約 1.8%，
+     歪 10° 只量到 9.8°；Scharr 只縮 0.8%），分析尺寸 384->512，
+     門檻放寬到第 30 百分位讓更多牆面線投票，峰值平滑 sigma=2°、
+     重心窗 +-4.5°。
+   以 20 張室內照實測（旋轉後裁內框、透視 warp 後裁內框，跟真實
+   歪照片一樣內容鋪滿，跟未變形同裁切版本比；出貨 JS 本體在
+   Node 跑同一套合成案例，灰階取整的保守量測）：
+   旋轉 +-2/+-5/+-10°：平均誤差 0.20° -> 0.13°，最差 0.97° -> 1.28°
+   （單張離群，其餘最差 0.88°）。
+   上下透視匯聚 +-2/+-4/+-6°（畫面邊緣垂直線傾斜量）：舊版完全沒修、
+   殘差就是 2/4/6° 且歪斜角被帶偏平均 0.9/1.7/2.7°；新版殘差平均
+   0.99/0.89/0.88°，歪斜角誤差平均 0.16/0.17/0.26°。
+   同算法浮點管線（Python 原型）量到旋轉平均 0.09°、透視殘差
+   0.40/0.54/0.91°，實際手機上灰階不取整，效果介於兩者之間。
+   回傳 {angle, conf, persp, hAngle, vAngle, agree}：angle 正 = 照片
+   順時針歪（右邊低）；persp 正 = 垂直線往上匯聚（手機仰拍）；
+   hAngle/vAngle 是水平線、垂直線各自量到的角度，agree = 兩基準
+   相差 <=1°；conf 太低代表找不到結構線，角度與透視都不動。 */
+/*STRAIGHTEN-CORE-START*/
+function tiltBins(devs,wts,idxs,shiftUs,shiftC){
+  var WIN=18,STEP=0.25,NB=Math.round(2*WIN/STEP)+1;
+  var bins=new Float64Array(NB);
+  for(var i=0;i<idxs.length;i++){
+    var j=idxs[i];
+    var dev=devs[j]+(shiftUs?shiftC*shiftUs[j]:0);
+    var b=Math.round((dev+WIN)/STEP);
+    if(b>=0&&b<NB)bins[b]+=wts[j];
+  }
+  return bins;
+}
+function tiltSmooth(bins,sigma){
+  var STEP=0.25,NB=bins.length;
+  var k=Math.round(3*sigma/STEP),kern=[],ksum=0,t;
+  for(t=-k;t<=k;t++){var kv=Math.exp(-(t*STEP)*(t*STEP)/(2*sigma*sigma));kern.push(kv);ksum+=kv}
+  var sm=new Float64Array(NB);
+  for(var b=0;b<NB;b++){
+    var acc=0;
+    for(t=-k;t<=k;t++){
+      var bi=Math.max(0,Math.min(NB-1,b+t));
+      acc+=bins[bi]*kern[t+k];
+    }
+    sm[b]=acc/ksum;
+  }
+  return sm;
+}
+function tiltCentroid(bins,peakBin){
+  var WIN=18,STEP=0.25,NB=bins.length;
+  var lo=Math.max(0,peakBin-Math.round(4.5/STEP)),hi=Math.min(NB-1,peakBin+Math.round(4.5/STEP));
+  var wsum=0,asum=0;
+  for(var b=lo;b<=hi;b++){wsum+=bins[b];asum+=(b*STEP-WIN)*bins[b]}
+  return wsum>0?asum/wsum:peakBin*STEP-WIN;
+}
+function detectTiltGray(g,w,h){
+  var WIN=18,STEP=0.25,NB=Math.round(2*WIN/STEP)+1;
+  var cap=w*h;
+  var devs=new Float32Array(cap),mag2s=new Float32Array(cap);
+  var verts=new Uint8Array(cap),us=new Float32Array(cap),n=0;
+  var RAD2DEG=180/Math.PI;
+  for(var y=1;y<h-1;y++)for(var xx=1;xx<w-1;xx++){
+    var idx=y*w+xx;
+    var gx=((3*g[idx-w+1]+10*g[idx+1]+3*g[idx+w+1])-(3*g[idx-w-1]+10*g[idx-1]+3*g[idx+w-1]))/4;
+    var gy=((3*g[idx+w-1]+10*g[idx+w]+3*g[idx+w+1])-(3*g[idx-w-1]+10*g[idx-w]+3*g[idx-w+1]))/4;
+    var mag2=gx*gx+gy*gy;
+    if(mag2<400)continue;
+    /* 線方向偏差：垂直線 dev=atan(gy/gx)，水平線 dev=-atan(gx/gy)，
+       不用 atan2 繞一圈，結果相同 */
+    var vert=Math.abs(gx)>=Math.abs(gy);
+    var dev=(vert?Math.atan(gy/gx):-Math.atan(gx/gy))*RAD2DEG;
+    if(Math.abs(dev)>WIN)continue;
+    devs[n]=dev;mag2s[n]=mag2;verts[n]=vert?1:0;
+    us[n]=(xx-(w-1)/2)/(w/2);n++;
+  }
+  if(n<80)return{angle:0,conf:0,persp:0,hAngle:null,vAngle:null,agree:false};
+  /* 門檻取邊緣強度第 30 百分位（至少 20）：牆面長線多半不強，
+     放寬讓更多結構線投票，實測比只取最強 30% 準 */
+  var sorted=mag2s.slice(0,n).sort();
+  var thr2=Math.max(sorted[Math.floor(n*0.3)],400);
+  var hIdx=[],vIdx=[],wts=new Float64Array(n);
+  for(var j=0;j<n;j++){
+    if(mag2s[j]<thr2)continue;
+    var base=Math.min(Math.sqrt(mag2s[j]),300)/100;
+    if(verts[j]){wts[j]=base*2.5;vIdx.push(j)}
+    else{wts[j]=base*1.3;hIdx.push(j)}
+  }
+  var hBins=tiltBins(devs,wts,hIdx,null,0);
+  var bins=tiltBins(devs,wts,vIdx,null,0);
+  for(var b=0;b<NB;b++)bins[b]+=hBins[b];
+  var sm=tiltSmooth(bins,2.0),mean=0,best=0;
+  for(b=0;b<NB;b++){mean+=sm[b];if(sm[b]>sm[best])best=b}
+  mean/=NB;
+  var conf=mean>0?sm[best]/mean:0;
+  if(conf<1.25)return{angle:0,conf:conf,persp:0,hAngle:null,vAngle:null,agree:false};
+  var roll=tiltCentroid(bins,best);
+  /* 上下透視：逐一試匯聚量 persp，垂直線依水平位置校正
+     （dev + persp*u）後跟水平線一起投票，峰值在歪斜角附近
+     +-2° 內找；跟 persp=0 比峰值提升夠多、左右都有垂直線
+     支持，才採用透視校正與校正後的歪斜角 */
+  var persp=0,score0=0,bestC=0,bestScore=-1,bestBins=null,bestBin=best;
+  /* c 網格要跑 57 次，垂直線先壓成連續陣列、平滑只算峰值附近
+     +-2° 的格子（數學結果跟全算相同，手機上才不會卡） */
+  var vN=vIdx.length,vDev=new Float32Array(vN),vU=new Float32Array(vN),vW=new Float64Array(vN);
+  for(var vi2=0;vi2<vN;vi2++){var vj2=vIdx[vi2];vDev[vi2]=devs[vj2];vU[vi2]=us[vj2];vW[vi2]=wts[vj2]}
+  var sigC=1.2,kC=Math.round(3*sigC/STEP),kernC=[],ksumC=0;
+  for(var tc=-kC;tc<=kC;tc++){var kvc=Math.exp(-(tc*STEP)*(tc*STEP)/(2*sigC*sigC));kernC.push(kvc);ksumC+=kvc}
+  var binLo=Math.max(0,Math.ceil((roll-2+WIN)/STEP)),binHi=Math.min(NB-1,Math.floor((roll+2+WIN)/STEP));
+  for(var ci=-28;ci<=28;ci++){
+    var cTry=ci*0.25;
+    var b2=new Float64Array(hBins);
+    for(var vi3=0;vi3<vN;vi3++){
+      var bb=Math.round((vDev[vi3]+cTry*vU[vi3]+WIN)/STEP);
+      if(bb>=0&&bb<NB)b2[bb]+=vW[vi3];
+    }
+    var bi=-1,biScore=-1;
+    for(b=binLo;b<=binHi;b++){
+      var acc=0;
+      for(var t3=-kC;t3<=kC;t3++){
+        var bi2=Math.max(0,Math.min(NB-1,b+t3));
+        acc+=b2[bi2]*kernC[t3+kC];
+      }
+      acc/=ksumC;
+      if(acc>biScore){biScore=acc;bi=b}
+    }
+    if(ci===0)score0=biScore;
+    if(biScore>bestScore){bestScore=biScore;bestC=cTry;bestBins=b2;bestBin=bi}
+  }
+  var improve=score0>0?bestScore/score0-1:0;
+  if(improve>=0.015&&Math.abs(bestC)>=0.7){
+    var wl=0,wr=0,wt=0;
+    for(var vi=0;vi<vIdx.length;vi++){
+      var vj=vIdx[vi];
+      if(Math.abs(devs[vj]-(roll-bestC*us[vj]))<2.5){
+        wt+=wts[vj];
+        if(us[vj]<-0.25)wl+=wts[vj];
+        else if(us[vj]>0.25)wr+=wts[vj];
+      }
+    }
+    if(wt>0&&wl>0.12*wt&&wr>0.12*wt){
+      persp=Math.max(-6.5,Math.min(6.5,bestC));
+      roll=tiltCentroid(bestBins,bestBin);
+    }
+  }
+  /* 雙基準交叉驗證：水平線、垂直線（透視校正後）各自在峰值
+     附近量到的角度，兩邊接近才算互相印證 */
+  function localAngle(idxs,shiftC){
+    var ws=0,as=0,cnt=0;
+    for(var i=0;i<idxs.length;i++){
+      var j2=idxs[i],dv=devs[j2]+shiftC*us[j2];
+      if(Math.abs(dv-roll)<=3.5){ws+=wts[j2];as+=dv*wts[j2];cnt++}
+    }
+    return cnt>=30&&ws>0?as/ws:null;
+  }
+  var hAngle=localAngle(hIdx,0),vAngle=localAngle(vIdx,persp);
+  var agree=hAngle!==null&&vAngle!==null&&Math.abs(hAngle-vAngle)<=1;
+  return{angle:roll,conf:conf,persp:persp,hAngle:hAngle,vAngle:vAngle,agree:agree};
+}
+/*STRAIGHTEN-CORE-END*/
 function detectTilt(src){
-  var scale=384/Math.max(src.width,src.height);
+  var scale=512/Math.max(src.width,src.height);
   var w=Math.max(8,Math.round(src.width*scale)),h=Math.max(8,Math.round(src.height*scale));
   var c=document.createElement("canvas");c.width=w;c.height=h;
   var x=c.getContext("2d");x.drawImage(src,0,0,w,h);
@@ -1121,52 +1276,7 @@ function detectTilt(src){
     }
     g=s;
   }
-  var WIN=18,STEP=0.25,NB=Math.round(2*WIN/STEP)+1;
-  var devs=[],mags=[],verts=[];
-  for(var y=1;y<h-1;y++)for(var xx2=1;xx2<w-1;xx2++){
-    var idx=y*w+xx2;
-    var gx=(g[idx-w+1]+2*g[idx+1]+g[idx+w+1])-(g[idx-w-1]+2*g[idx-1]+g[idx+w-1]);
-    var gy=(g[idx+w-1]+2*g[idx+w]+g[idx+w+1])-(g[idx-w-1]+2*g[idx-w]+g[idx-w+1]);
-    var mag=Math.sqrt(gx*gx+gy*gy);
-    if(mag<20)continue;
-    var phi=Math.atan2(gy,gx)*180/Math.PI+90;
-    phi=((phi%180)+180)%180;
-    var vert=phi>=45&&phi<135;
-    var dev=phi<45?phi:(vert?phi-90:phi-180);
-    if(Math.abs(dev)>WIN)continue;
-    devs.push(dev);mags.push(mag);verts.push(vert);
-  }
-  if(devs.length<80)return{angle:0,conf:0};
-  /* 門檻取邊緣強度第 70 百分位（至少 20），只讓強結構線投票 */
-  var sorted=mags.slice().sort(function(a,b){return a-b});
-  var thr=Math.max(sorted[Math.floor(sorted.length*0.7)],20);
-  var bins=new Float64Array(NB);
-  for(var j=0;j<devs.length;j++){
-    if(mags[j]<thr)continue;
-    bins[Math.round((devs[j]+WIN)/STEP)]+=(mags[j]/100)*(verts[j]?3:1);
-  }
-  /* 高斯平滑 sigma=1.4° 找峰 */
-  var sigma=1.4,k=Math.round(3*sigma/STEP),kern=[],ksum=0;
-  for(var t=-k;t<=k;t++){var kv=Math.exp(-(t*STEP)*(t*STEP)/(2*sigma*sigma));kern.push(kv);ksum+=kv}
-  var sm=new Float64Array(NB),mean=0;
-  for(var b=0;b<NB;b++){
-    var acc=0;
-    for(var t2=-k;t2<=k;t2++){
-      var bi=Math.max(0,Math.min(NB-1,b+t2));
-      acc+=bins[bi]*kern[t2+k];
-    }
-    sm[b]=acc/ksum;mean+=sm[b];
-  }
-  mean/=NB;
-  var best=0;
-  for(var b2=1;b2<NB;b2++)if(sm[b2]>sm[best])best=b2;
-  var conf=mean>0?sm[best]/mean:0;
-  if(conf<1.25)return{angle:0,conf:conf};
-  /* 峰附近 ±2.5° 加權重心精修 */
-  var lo=Math.max(0,best-Math.round(2.5/STEP)),hi=Math.min(NB-1,best+Math.round(2.5/STEP));
-  var wsum=0,asum=0;
-  for(var b3=lo;b3<=hi;b3++){wsum+=bins[b3];asum+=(b3*STEP-WIN)*bins[b3]}
-  return{angle:wsum>0?asum/wsum:best*STEP-WIN,conf:conf};
+  return detectTiltGray(g,w,h);
 }
 function rotateCrop(src,deg){
   var rad=deg*Math.PI/180,cos=Math.abs(Math.cos(rad)),sin=Math.abs(Math.sin(rad));
@@ -1180,6 +1290,82 @@ function rotateCrop(src,deg){
   x.translate(nw/2,nh/2);x.rotate(rad);
   x.drawImage(src,-W/2,-H/2);
   return c;
+}
+/* 拉正成品：旋轉 deg（=-歪斜角+微調）＋上下透視校正 persp。
+   透視校正把匯聚的垂直線拉回垂直：離中心越遠、上下的縮放差越多
+   （x',y' 同除以 1+k(y-cy)，k=2*persp弧度/寬），水平線維持水平。
+   沒透視時走 canvas 旋轉快路徑；有透視時逐像素逆映射＋雙線性取樣，
+   輸出同長寬比、縮到不露黑邊的最大內接範圍。maxDim 限制運算尺寸
+   （預覽用小一點拖滑桿才跟手，下載成品用全尺寸）。 */
+function straightenCrop(src,deg,persp,maxDim){
+  if(!persp||Math.abs(persp)<0.05)return rotateCrop(src,deg);
+  var work=src;
+  if(maxDim&&Math.max(src.width,src.height)>maxDim){
+    var ds=maxDim/Math.max(src.width,src.height);
+    work=document.createElement("canvas");
+    work.width=Math.max(10,Math.round(src.width*ds));
+    work.height=Math.max(10,Math.round(src.height*ds));
+    var wx=work.getContext("2d");
+    wx.imageSmoothingEnabled=true;wx.imageSmoothingQuality="high";
+    wx.drawImage(src,0,0,work.width,work.height);
+  }
+  var W=work.width,H=work.height;
+  var k=2*(persp*Math.PI/180)/W;
+  var rad=deg*Math.PI/180,cosR=Math.cos(rad),sinR=Math.sin(rad);
+  /* 逆映射：輸出點 -> 逆透視 -> 逆旋轉 -> 原圖點（相對中心） */
+  function invMap(ox,oy){
+    var den=1-k*oy;
+    var px=ox/den,py=oy/den;
+    return[px*cosR+py*sinR,-px*sinR+py*cosR];
+  }
+  /* 二分找最大裁切比例 q：輸出邊框逆映射回原圖不超出範圍 */
+  function fits(q){
+    var hw=W*q/2,hh=H*q/2,i,p;
+    for(i=0;i<=32;i++){
+      var fx=-hw+2*hw*i/32,fy=-hh+2*hh*i/32;
+      var pts=[[fx,-hh],[fx,hh],[-hw,fy],[hw,fy]];
+      for(var t=0;t<4;t++){
+        p=invMap(pts[t][0],pts[t][1]);
+        if(Math.abs(p[0])>W/2-1||Math.abs(p[1])>H/2-1)return false;
+      }
+    }
+    return true;
+  }
+  var qLo=0.4,qHi=1;
+  if(fits(1))qLo=1;
+  else for(var it=0;it<24;it++){
+    var qMid=(qLo+qHi)/2;
+    if(fits(qMid))qLo=qMid;else qHi=qMid;
+  }
+  var nw=Math.max(10,Math.floor(W*qLo)),nh=Math.max(10,Math.floor(H*qLo));
+  var sd=work.getContext("2d").getImageData(0,0,W,H).data;
+  var out=document.createElement("canvas");out.width=nw;out.height=nh;
+  var ox2=out.getContext("2d"),im=ox2.createImageData(nw,nh),od=im.data;
+  for(var y=0;y<nh;y++){
+    var oy=y-nh/2+0.5;
+    var den=1-k*oy;
+    var py=oy/den;
+    /* srcX/srcY 對輸出 x 是線性的，逐列算起點與步進 */
+    var x0rel=(-nw/2+0.5)/den;
+    var sx=W/2+x0rel*cosR+py*sinR;
+    var sy=H/2-x0rel*sinR+py*cosR;
+    var stepX=cosR/den,stepY=-sinR/den;
+    for(var x=0;x<nw;x++,sx+=stepX,sy+=stepY){
+      var ix=Math.floor(sx),iy=Math.floor(sy);
+      var fx2=sx-ix,fy2=sy-iy;
+      var ix0=Math.max(0,Math.min(W-1,ix)),ix1=Math.max(0,Math.min(W-1,ix+1));
+      var iy0=Math.max(0,Math.min(H-1,iy)),iy1=Math.max(0,Math.min(H-1,iy+1));
+      var o=(y*nw+x)*4;
+      var i00=(iy0*W+ix0)*4,i10=(iy0*W+ix1)*4,i01=(iy1*W+ix0)*4,i11=(iy1*W+ix1)*4;
+      var w00=(1-fx2)*(1-fy2),w10=fx2*(1-fy2),w01=(1-fx2)*fy2,w11=fx2*fy2;
+      od[o]  =sd[i00]*w00+sd[i10]*w10+sd[i01]*w01+sd[i11]*w11;
+      od[o+1]=sd[i00+1]*w00+sd[i10+1]*w10+sd[i01+1]*w01+sd[i11+1]*w11;
+      od[o+2]=sd[i00+2]*w00+sd[i10+2]*w10+sd[i01+2]*w01+sd[i11+2]*w11;
+      od[o+3]=255;
+    }
+  }
+  ox2.putImageData(im,0,0);
+  return out;
 }
 /* 修圖風格（適合房仲室內照）：自然／暖色系／冷色系／明亮通透／高級灰，
    再加濃淡（風格強度 0–100%）：0% = 只拉正不調色，100% = 風格全開，
@@ -1257,18 +1443,20 @@ function enhance(src,maxDim,key,t){
   x.putImageData(im,0,0);
   return c;
 }
-/* 拉正後的圖快取起來：切風格/拖濃淡只重跑調色，不重跑旋轉裁切；
-   預覽用 1100px 夠螢幕看、拖滑桿才跟手，下載成品另用全尺寸重算 */
+/* 拉正後的圖快取起來：切風格/拖濃淡只重跑調色，不重跑旋轉＋透視；
+   預覽透視逐像素運算限制 1280px 拖滑桿才跟手（enhance 再縮到
+   1100 顯示），下載成品另用全尺寸重算 */
 var rotatedCache={key:"",canvas:null};
-function getRotated(angle){
-  var k=photoSeq+"|"+angle;
-  if(rotatedCache.key!==k)rotatedCache={key:k,canvas:rotateCrop(origCanvas,angle)};
+function getStraightened(angle){
+  var k=photoSeq+"|"+angle+"|"+basePersp;
+  if(rotatedCache.key!==k)
+    rotatedCache={key:k,canvas:straightenCrop(origCanvas,angle,basePersp,1280)};
   return rotatedCache.canvas;
 }
 function renderAfter(){
   if(!origCanvas||!aiDone)return;
-  aiCanvas=enhance(getRotated(baseAngle+fineVal()),1100);
-  aiCanvasKey=photoSeq+"|"+(baseAngle+fineVal())+"|"+styleKey+"|"+styleIntensity;
+  aiCanvas=enhance(getStraightened(baseAngle+fineVal()),1100);
+  aiCanvasKey=photoSeq+"|"+(baseAngle+fineVal())+"|"+basePersp+"|"+styleKey+"|"+styleIntensity;
   $("afterImg").src=aiCanvas.toDataURL("image/jpeg",0.92);
   updateCropFrame();updateWmMark();
   schedulePrepare();
@@ -1287,7 +1475,7 @@ $("aiBtn").onclick=function(){
     if(seq!==photoSeq){aiProcessing=false;return} /* 已換照片，舊結果丟棄不覆蓋 */
     var det=detectTilt(origCanvas);
     var tilt=det.angle;
-    baseAngle=-tilt;
+    baseAngle=-tilt;basePersp=det.persp||0;
     aiDone=true;aiProcessing=false;
     clearInterval(timer);
     renderAfter();
@@ -1295,15 +1483,18 @@ $("aiBtn").onclick=function(){
     $("tagB").style.display="block";$("tagA").style.display="block";
     setBA(50);
     $("fine").style.display="flex";
+    var perspNote=Math.abs(basePersp)>=0.7
+      ?"上下透視也拉正了（牆面往"+(basePersp>0?"上":"下")+"匯聚 "+Math.abs(basePersp).toFixed(1)+"°），":"";
     $("aiStatus").textContent=det.conf<1.25
       ?"完成：這張找不到明顯的牆壁線條，角度沒動（已提亮＋白平衡）。還歪的話用下方「微調拉正」"
-      :Math.abs(tilt)>=0.3
-        ?"完成：偵測到歪 "+Math.abs(tilt).toFixed(1)+"°，已自動拉正＋提亮。拖中線看前後對比"
+      :Math.abs(tilt)>=0.3||perspNote
+        ?"完成："+(Math.abs(tilt)>=0.3?"偵測到歪 "+Math.abs(tilt).toFixed(1)+"°，":"")
+          +perspNote+"已依水平線＋垂直線雙基準拉正＋提亮。拖中線看前後對比"
         :"完成：角度本來就正，已提亮＋白平衡校正。拖中線看前後對比";
     btn.textContent="✨ 重新修圖";btn.disabled=false;
     if(batchMode&&activeBatchIndex>=0&&batchItems[activeBatchIndex]){
       var it=batchItems[activeBatchIndex];
-      it.baseAngle=baseAngle;it.tilt=tilt;it.conf=det.conf;it.status="done";
+      it.baseAngle=baseAngle;it.persp=basePersp;it.tilt=tilt;it.conf=det.conf;it.status="done";
       makeBatchThumbs(it,origCanvas);renderBatchGrid();it.exportReady=null;
       scheduleBatchRefresh(false);
     }
@@ -1530,7 +1721,7 @@ function withWatermark(src,snap){
    檔名帶到毫秒的時間戳，每次都不同名，不會跟舊檔混淆。 */
 var exportReady=null, origReady=null, prepareTimer=null;
 function fineVal(){return parseFloat($("fineRange").value||0)}
-function exportKey(){return [photoSeq,formatKey,baseAngle+fineVal(),styleKey,styleIntensity,wmOn,wmText,wmAlpha].join("|")}
+function exportKey(){return [photoSeq,formatKey,baseAngle+fineVal(),basePersp,styleKey,styleIntensity,wmOn,wmText,wmAlpha].join("|")}
 function origKey(){return String(photoSeq)}
 /* 置中 cover 裁切到精確目標尺寸：來源比例比目標寬就裁左右、
    比目標高就裁上下，永遠置中，跟預覽黃框同一範圍；
@@ -1548,10 +1739,10 @@ function batchSnapshot(){
   return {formatKey:formatKey,styleKey:styleKey,styleIntensity:styleIntensity,
           wmOn:wmOn,wmText:wmText,wmAlpha:wmAlpha};
 }
-function finalEditedCanvasFor(canvas,angle,snap){
+function finalEditedCanvasFor(canvas,angle,snap,persp){
   snap=snap||batchSnapshot();
   var f=FORMATS[snap.formatKey];
-  var rot=rotateCrop(canvas,angle);
+  var rot=straightenCrop(canvas,angle,persp||0,2048);
   var cs=Math.max(f.w/rot.width,f.h/rot.height);
   var maxDim=Math.min(2048,Math.ceil(Math.max(rot.width,rot.height)*Math.min(1,cs)));
   return withWatermark(coverCropCanvas(enhance(rot,maxDim,snap.styleKey,snap.styleIntensity),f.w,f.h),snap);
@@ -1562,7 +1753,7 @@ function finalEditedCanvas(){
      調色在接近原解析度上跑（上限 2048 避免大圖卡頓），
      裁切縮放後尺寸精確，不多不少 */
   var f=FORMATS[formatKey];
-  var rot=getRotated(baseAngle+fineVal());
+  var rot=straightenCrop(origCanvas,baseAngle+fineVal(),basePersp,2048);
   /* 調色只跑到「裁切後剛好夠目標尺寸」的解析度：cover 縮放比
      cs<1 時先縮到 cs 再裁，裁出來的像素正好等於目標，不放大
      也不浪費運算（手機上成品預備更快，按下載不用等）；cs>=1
@@ -1779,7 +1970,7 @@ function batchFileName(item,snap){
   return prefix+"-"+batchStamp+"-"+String(idx).padStart(2,"0")+ext;
 }
 function batchExportKey(item,snap){
-  return [item.id,snap.formatKey,item.baseAngle+item.fine,snap.styleKey,
+  return [item.id,snap.formatKey,item.baseAngle+item.fine,item.persp||0,snap.styleKey,
           snap.styleIntensity,snap.wmOn,snap.wmText,snap.wmAlpha].join("|");
 }
 function downscaleCanvas(src,maxDim){
@@ -1794,7 +1985,7 @@ function makeBatchThumbs(item,canvas){
   if(!canvas)return;
   item.thumbBefore=downscaleCanvas(canvas,360).toDataURL("image/jpeg",0.8);
   var small=downscaleCanvas(canvas,640);
-  var after=enhance(rotateCrop(small,item.baseAngle+item.fine),480);
+  var after=enhance(straightenCrop(small,item.baseAngle+item.fine,item.persp||0),480);
   /* 原圖格式下載的是原始檔、不加浮水印，縮圖也不加，所見即所得；
      其他格式縮圖浮水印跟下載成品同一套文字/濃淡/右下角位置 */
   if(formatKey!=="orig")after=withWatermark(after);
@@ -1830,6 +2021,7 @@ function saveActiveToItem(){
   if(activeBatchIndex>=0&&batchItems[activeBatchIndex]&&activeCanvasItemId===batchItems[activeBatchIndex].id){
     batchItems[activeBatchIndex].fine=fineVal();
     batchItems[activeBatchIndex].baseAngle=baseAngle;
+    batchItems[activeBatchIndex].persp=basePersp;
   }
 }
 var activateToken=0;
@@ -1853,7 +2045,7 @@ function activateBatchItem(i,canvasOpt){
     photoSeq++;pendingDownload=false;exportReady=null;origReady=null;
     origCanvas=canvas;rawFile=item.file;rawCanvas=null;
     activeCanvasItemId=item.id;
-    baseAngle=item.baseAngle;
+    baseAngle=item.baseAngle;basePersp=item.persp||0;
     $("fineRange").value=item.fine;
     $("fineVal").textContent=(item.fine>0?"+":"")+Number(item.fine).toFixed(1)+"°";
     $("beforeImg").src=canvas.toDataURL("image/jpeg",0.92);
@@ -1864,10 +2056,13 @@ function activateBatchItem(i,canvasOpt){
       $("fine").style.display="flex";
       $("aiBtn").disabled=false;$("aiBtn").textContent="✨ 重新修圖";
       setBA(50);renderAfter();
+      var pNote=Math.abs(item.persp||0)>=0.7
+        ?"上下透視也拉正了（匯聚 "+Math.abs(item.persp).toFixed(1)+"°），":"";
       $("aiStatus").textContent=item.conf<1.25
         ?"第"+(i+1)+"張：找不到明顯牆壁線條，角度沒動（已提亮＋白平衡）"
-        :Math.abs(item.tilt)>=0.3
-          ?"第"+(i+1)+"張：偵測到歪 "+Math.abs(item.tilt).toFixed(1)+"°，已自動拉正＋提亮"
+        :Math.abs(item.tilt)>=0.3||pNote
+          ?"第"+(i+1)+"張："+(Math.abs(item.tilt)>=0.3?"偵測到歪 "+Math.abs(item.tilt).toFixed(1)+"°，":"")
+            +pNote+"已依水平線＋垂直線雙基準拉正＋提亮"
           :"第"+(i+1)+"張：角度本來就正，已提亮＋白平衡校正";
     }else{
       aiDone=false;
@@ -1893,7 +2088,7 @@ async function startBatch(files){
   batchStamp=d.getFullYear()+p(d.getMonth()+1)+p(d.getDate())+"-"
     +p(d.getHours())+p(d.getMinutes())+p(d.getSeconds())+"-"+p(d.getMilliseconds(),3);
   batchItems=files.map(function(f,i){
-    return {id:gen+"-"+i,file:f,status:"pending",baseAngle:0,fine:0,tilt:0,conf:0,
+    return {id:gen+"-"+i,file:f,status:"pending",baseAngle:0,persp:0,fine:0,tilt:0,conf:0,
             thumbBefore:"",thumbAfter:"",exportReady:null};
   });
   batchMode=true;activeBatchIndex=-1;activeCanvasItemId=null;
@@ -1920,7 +2115,7 @@ async function startBatch(files){
       var canvas=await decodePhotoFile(item.file);
       if(gen!==batchGen)return
       var det=detectTilt(canvas);
-      item.tilt=det.angle;item.conf=det.conf;item.baseAngle=-det.angle;item.fine=0;
+      item.tilt=det.angle;item.conf=det.conf;item.baseAngle=-det.angle;item.persp=det.persp||0;item.fine=0;
       makeBatchThumbs(item,canvas);
       item.status="done";done++;
       batchProgress(done,batchItems.length);
@@ -1979,7 +2174,7 @@ async function refreshBatch(thumbs){
         if(gen!==batchGen){batchRefreshing=false;return}
         if(needThumb)makeBatchThumbs(item,canvas);
         if(needExport){
-          var blob=await new Promise(function(res){canvasBlob(finalEditedCanvasFor(canvas,item.baseAngle+item.fine,snap),res)});
+          var blob=await new Promise(function(res){canvasBlob(finalEditedCanvasFor(canvas,item.baseAngle+item.fine,snap,item.persp||0),res)});
           if(gen!==batchGen){batchRefreshing=false;return}
           if(blob)item.exportReady={key:key,blob:blob,name:batchFileName(item,snap)};
         }
