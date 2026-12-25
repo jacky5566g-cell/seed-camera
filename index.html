@@ -146,10 +146,12 @@ body.native #level,body.native #levelBtn,body.native #levelHint,body.native #zoo
 #fine{display:none;align-items:center;gap:10px;padding:2px 20px;font-size:13px;font-weight:700;color:rgba(255,255,255,.8)}
 #fine input{flex:1;accent-color:#ffd60a;height:36px}
 /* 下載格式列＋下載鈕一起固定在預覽底部，永遠看得到按得到：
-   原圖／591／樂屋／FB／IG貼文／IG限動一排選，選哪個就下哪個尺寸 */
+   原圖（完全不修）／修圖原圖（修後原尺寸）／591／樂屋／FB／
+   IG貼文／IG限動，選哪個就下哪個。7 顆直式排兩排（4＋3），
+   「修圖原圖」四個字才不會在手機寬度擠爆 */
 .actions{flex:none;position:relative;z-index:2;background:#0b0b0d;border-top:1px solid rgba(255,255,255,.14);display:flex;flex-direction:column;gap:8px;padding:8px 14px calc(max(env(safe-area-inset-bottom,0px),var(--bottom-padding,0px)) + 10px)}
-#formatRow{display:flex;gap:6px}
-#formatRow button{flex:1;min-width:0;padding:7px 1px 6px;border-radius:12px;background:rgba(255,255,255,.12);color:rgba(255,255,255,.85);white-space:nowrap;line-height:1.2}
+#formatRow{display:flex;flex-wrap:wrap;gap:6px}
+#formatRow button{flex:1 1 22%;min-width:0;padding:7px 1px 6px;border-radius:12px;background:rgba(255,255,255,.12);color:rgba(255,255,255,.85);white-space:nowrap;line-height:1.2}
 #formatRow button b{display:block;font-size:13px;font-weight:900}
 #formatRow button span{display:block;font-size:9.5px;font-weight:700;opacity:.72;font-variant-numeric:tabular-nums;letter-spacing:-.02em}
 #formatRow button.active{background:#ffd60a;color:#1a1200}
@@ -317,7 +319,8 @@ body.native #level,body.native #levelBtn,body.native #levelHint,body.native #zoo
   <!-- 下載格式列＋下載鈕在可捲動面板之外，固定於預覽底部永遠可見 -->
   <div class="actions">
     <div id="formatRow" role="group" aria-label="下載格式">
-      <button data-format="orig" aria-pressed="false"><b>原圖</b><span>原始檔</span></button>
+      <button data-format="orig" aria-pressed="false"><b>原圖</b><span>不修·原始檔</span></button>
+      <button data-format="fullres" aria-pressed="false"><b>修圖原圖</b><span>修後·原尺寸</span></button>
       <button data-format="591" class="active" aria-pressed="true"><b>591</b><span>1600×1200</span></button>
       <button data-format="rakuya" aria-pressed="false"><b>樂屋</b><span>1600×1067</span></button>
       <button data-format="fb" aria-pressed="false"><b>FB</b><span>1200×630</span></button>
@@ -1045,6 +1048,9 @@ function clampCrop(v){return Math.max(0,Math.min(1,v))}
    修圖一完成自動下載成品，不再假裝有下載。 */
 var photoSeq=0, aiDone=false, aiProcessing=false, pendingDownload=false, aiCanvasKey="";
 var rawFile=null, rawCanvas=null;
+/* 目前這張的原始像素（工作畫布可能已縮到 1920，這裡記真的原圖尺寸，
+   「修圖原圖」標籤/狀態說明才講得準） */
+var origSrcW=0, origSrcH=0;
 /* 批次修圖狀態：一次多選（上限 20 張，10 張沒問題）逐張自動拉正＋
    套目前風格/濃淡/浮水印。只留 File 與縮圖、成品 blob，整張 canvas
    處理完就釋放（只留目前預覽那張），10 張也不會把 iPhone 記憶體
@@ -1060,6 +1066,7 @@ function showPreview(canvas,title,raw){
   exportReady=null;origReady=null;
   rawFile=raw&&raw.file?raw.file:null;
   rawCanvas=raw&&raw.canvas?raw.canvas:null;
+  origSrcW=canvas._srcW||canvas.width;origSrcH=canvas._srcH||canvas.height;
   origCanvas=canvas;aiCanvas=null;baseAngle=0;basePersp=0;rotatedCache={key:"",canvas:null};
   cropPos={x:0.5,y:0.5};
   updateDlLabel();
@@ -1120,19 +1127,23 @@ $("aiEntry").onclick=function(){autoAI=true};
    imageOrientation:"from-image" 明確要求轉正，不支援的瀏覽器退回
    Image（現代瀏覽器畫進 canvas 時也會套用 EXIF 方向）。
    全幅進來、不裁切，原生相機裡選的焦距就是什麼焦距，不偷改。 */
-function photoToCanvas(source,w,h){
-  var scale=Math.min(1,1920/Math.max(w,h));
+/* 平常進預覽的工作畫布上限 1920px（偵測/預覽/其他格式夠用又不卡）；
+   full=true 只給「修圖原圖」匯出用：照原始檔實際像素解碼、不縮小，
+   修完就是原圖尺寸。canvas._srcW/_srcH 記原始像素，標籤說明用 */
+function photoToCanvas(source,w,h,full){
+  var scale=full?1:Math.min(1,1920/Math.max(w,h));
   var c=document.createElement("canvas");
   c.width=Math.round(w*scale);c.height=Math.round(h*scale);
+  c._srcW=w;c._srcH=h;
   c.getContext("2d").drawImage(source,0,0,c.width,c.height);
   return c;
 }
-function decodePhotoFile(f){
+function decodePhotoFile(f,full){
   return new Promise(function(resolve,reject){
     function viaImage(){
       var img=new Image();
       img.onload=function(){
-        var c=photoToCanvas(img,img.naturalWidth||img.width,img.naturalHeight||img.height);
+        var c=photoToCanvas(img,img.naturalWidth||img.width,img.naturalHeight||img.height,full);
         URL.revokeObjectURL(img.src);resolve(c);
       };
       img.onerror=function(){URL.revokeObjectURL(img.src);reject(new Error("decode"))};
@@ -1141,7 +1152,7 @@ function decodePhotoFile(f){
     if(window.createImageBitmap){
       try{
         createImageBitmap(f,{imageOrientation:"from-image"}).then(function(bmp){
-          var c=photoToCanvas(bmp,bmp.width,bmp.height);
+          var c=photoToCanvas(bmp,bmp.width,bmp.height,full);
           if(bmp.close)bmp.close();resolve(c);
         }).catch(viaImage);
         return;
@@ -1608,6 +1619,15 @@ function enhance(src,maxDim,key,t){
   x.putImageData(im,0,0);
   return c;
 }
+/* 原地調色（不複製 canvas）：修圖原圖全解析度用，少一張大圖的記憶體。
+   亮度分級/風格/濃淡跟 enhance 同一套 enhancePixels */
+function enhanceInPlace(c,key,t){
+  var x=c.getContext("2d");
+  var im=x.getImageData(0,0,c.width,c.height);
+  enhancePixels(im.data,c.width,c.height,key||styleKey,t===undefined?styleIntensity:t);
+  x.putImageData(im,0,0);
+  return c;
+}
 /* 拉正後的圖快取起來：切風格/拖濃淡只重跑調色，不重跑旋轉＋透視；
    預覽透視逐像素運算限制 1280px 拖滑桿才跟手（enhance 再縮到
    1100 顯示），下載成品另用全尺寸重算 */
@@ -1709,7 +1729,7 @@ function commitCrop(){
   schedulePrepare();
 }
 $("cropFrame").addEventListener("pointerdown",function(e){
-  if(formatKey==="orig")return;
+  if(formatKey==="orig"||formatKey==="fullres")return; /* 不裁切的格式沒有黃框可拖 */
   var pr=photoDisplayRect(),fr=cropDisplayRect();
   if(!pr||!fr)return;
   e.preventDefault();e.stopPropagation();
@@ -1795,20 +1815,24 @@ $("styleIntensity").oninput=function(){
   });
 };
 
-/* 下載格式：原圖＝原始檔直接下載（不拉正、不修圖、不加浮水印、
-   不壓縮解析度）；其他格式套用拉正＋風格＋濃淡＋浮水印後，
-   置中 cover 裁切、精確輸出該尺寸。預設 591，選擇在這次使用
-   期間記住，換照片不用重選。預覽黃框＝實際裁切範圍，框外壓暗，
-   跟輸出同一套置中 cover 算法，所見即所得。 */
+/* 下載格式：
+   - 原圖＝原始檔直接下載，完全不修（不拉正、不調色、不加浮水印）
+   - 修圖原圖＝原圖解析度不縮小、不裁切，套一鍵修圖（拉正＋透視＋
+     亮度分級＋風格濃淡＋浮水印）後最高畫質輸出；只有拉正需裁掉
+     歪邊時，輸出尺寸才會比原圖略小。w/h=0 代表不裁切、不顯示黃框
+   - 其他格式套用拉正＋風格＋濃淡＋浮水印後，置中 cover 裁切、
+     精確輸出該尺寸，預覽黃框＝實際裁切範圍，所見即所得
+   預設 591，選擇會記住，換照片不用重選。 */
 var FORMATS={
-  orig:   {name:"原圖",  w:0,    h:0},
-  "591":  {name:"591",   w:1600, h:1200},
-  rakuya: {name:"樂屋",  w:1600, h:1067},
-  fb:     {name:"FB",    w:1200, h:630},
-  igpost: {name:"IG貼文",w:1080, h:1080},
-  igstory:{name:"IG限動",w:1080, h:1920}
+  orig:   {name:"原圖",    w:0,    h:0},
+  fullres:{name:"修圖原圖",w:0,    h:0},
+  "591":  {name:"591",     w:1600, h:1200},
+  rakuya: {name:"樂屋",    w:1600, h:1067},
+  fb:     {name:"FB",      w:1200, h:630},
+  igpost: {name:"IG貼文",  w:1080, h:1080},
+  igstory:{name:"IG限動",  w:1080, h:1920}
 };
-var formatKey=savedPick(savedSettings.format,["orig","591","rakuya","fb","igpost","igstory"],"591");
+var formatKey=savedPick(savedSettings.format,["orig","fullres","591","rakuya","fb","igpost","igstory"],"591");
 function photoDisplayRect(){
   var c=aiCanvas||origCanvas, wrap=$("baWrap");
   if(!c||!wrap.clientWidth||!wrap.clientHeight)return null;
@@ -1854,8 +1878,10 @@ function updateDlLabel(){
     return;
   }
   $("dlBtn").textContent=formatKey==="orig"
-    ?"下載原圖（原始檔，不修改、無浮水印）"
-    :"下載 "+f.name+" "+f.w+"×"+f.h+(wmActive()?"（含浮水印）":"");
+    ?"下載原圖（原始檔，完全不修、無浮水印）"
+    :formatKey==="fullres"
+      ?"下載修圖原圖（原尺寸不裁切"+(wmActive()?"·含浮水印":"")+"）"
+      :"下載 "+f.name+" "+f.w+"×"+f.h+(wmActive()?"（含浮水印）":"");
 }
 (function(){
   var btns=document.querySelectorAll("#formatRow button");
@@ -1871,8 +1897,10 @@ function updateDlLabel(){
       updateCropFrame();updateWmMark();updateDlLabel();
       var f=FORMATS[formatKey];
       $("aiStatus").textContent=formatKey==="orig"
-        ?"原圖：原始檔直接下載，不拉正、不修圖、不加浮水印、不壓縮解析度"
-        :f.name+" "+f.w+"×"+f.h+"：黃框內就是下載畫面，可拖曳黃框移動裁切，套用拉正＋風格＋浮水印"+(aiDone?"":"（下載時會先自動修圖）");
+        ?"原圖：原始檔直接下載，完全不修——不拉正、不調色、不加浮水印"
+        :formatKey==="fullres"
+          ?"修圖原圖：原圖尺寸"+(origSrcW?" "+origSrcW+"×"+origSrcH:"")+" 不縮小、不裁切，套用拉正＋亮度分級＋風格＋浮水印，最高畫質輸出（拉正裁掉歪邊時尺寸會略小）"+(aiDone?"":"（下載時會先自動修圖）")
+          :f.name+" "+f.w+"×"+f.h+"：黃框內就是下載畫面，可拖曳黃框移動裁切，套用拉正＋風格＋浮水印"+(aiDone?"":"（下載時會先自動修圖）");
       /* 切格式也要更新批次縮圖：原圖不加浮水印、其他格式才加，
          縮圖跟下載成品一致，不會看得到浮水印卻下載到沒有的 */
       schedulePrepare();batchSettingsChanged(true);
@@ -1922,13 +1950,14 @@ $("wmOpacity").oninput=function(){
   $("wmOpacityVal").textContent=this.value+"%";
   updateWmMark();schedulePrepare();batchSettingsChanged(true);
 };
-function withWatermark(src,snap){
+/* 浮水印直接畫在 canvas 上（修圖原圖全解析度時不複製整張大圖）；
+   withWatermark 是複製版，給還要保留來源 canvas 的路徑用 */
+function drawWatermarkInPlace(c,snap){
   var on=snap?snap.wmOn:wmOn, txt=snap?snap.wmText:wmText, alpha=snap?snap.wmAlpha:wmAlpha;
-  if(!on||!txt.trim())return src;
-  var c=document.createElement("canvas");c.width=src.width;c.height=src.height;
-  var x=c.getContext("2d");x.drawImage(src,0,0);
+  if(!on||!txt.trim())return c;
+  var x=c.getContext("2d");
   var text=txt.trim();
-  var fs=Math.max(16,src.width*0.035), pad=src.width*0.025;
+  var fs=Math.max(16,c.width*0.035), pad=c.width*0.025;
   function setFont(){
     x.font="800 "+fs+"px -apple-system,'PingFang TC','Noto Sans TC',sans-serif";
     try{x.letterSpacing=(fs*0.06)+"px"}catch(e){}
@@ -1936,12 +1965,19 @@ function withWatermark(src,snap){
   setFont();
   /* 跟預覽一樣：文字太長縮字，最多佔照片寬度六成 */
   var tw=x.measureText(text).width;
-  if(tw>src.width*0.6){fs=Math.max(12,fs*src.width*0.6/tw);setFont()}
+  if(tw>c.width*0.6){fs=Math.max(12,fs*c.width*0.6/tw);setFont()}
   x.textAlign="right";x.textBaseline="bottom";
   x.shadowColor="rgba(0,0,0,"+(0.6*alpha)+")";x.shadowBlur=fs*0.18;x.shadowOffsetY=fs*0.04;
   x.fillStyle="rgba(255,255,255,"+alpha+")";
-  x.fillText(text,src.width-pad,src.height-pad);
+  x.fillText(text,c.width-pad,c.height-pad);
   return c;
+}
+function withWatermark(src,snap){
+  var on=snap?snap.wmOn:wmOn, txt=snap?snap.wmText:wmText;
+  if(!on||!txt.trim())return src;
+  var c=document.createElement("canvas");c.width=src.width;c.height=src.height;
+  c.getContext("2d").drawImage(src,0,0);
+  return drawWatermarkInPlace(c,snap);
 }
 /* 成品匯出：永遠從「目前這張照片＋目前角度＋目前浮水印設定」
    現場組裝，key 對不上就重算，絕不拿舊 canvas／舊 blob 充數。
@@ -1994,9 +2030,66 @@ function finalEditedCanvas(){
   var maxDim=Math.min(2048,Math.ceil(Math.max(rot.width,rot.height)*Math.min(1,cs)));
   return withWatermark(coverCropCanvas(enhance(rot,maxDim),f.w,f.h,cropPos));
 }
+/* 修圖原圖成品：來源必須是全解析度 canvas（原始檔重新解碼，或即時
+   取景的原始影格尺寸），不縮小、不 cover 裁切，依序套拉正＋透視
+   （straightenCrop 不給 maxDim＝全尺寸運算）→ 亮度分級＋風格濃淡
+   → 浮水印，全部原地做，少複製大圖。角度/透視都夠正（<0.05°）
+   就不旋轉，輸出尺寸跟原圖一模一樣；真的歪了才拉正，裁掉歪邊後
+   尺寸比原圖略小（不留黑角）。注意：會改掉傳入的 canvas，
+   呼叫端只能給專為匯出解碼/複製的那份，不能給預覽用的 origCanvas */
+function buildFullResCanvas(src,angle,persp,snap){
+  snap=snap||batchSnapshot();
+  var rot=(Math.abs(angle)<0.05&&Math.abs(persp||0)<0.05)
+    ?src
+    :straightenCrop(src,angle,persp||0,0);
+  enhanceInPlace(rot,snap.styleKey,snap.styleIntensity);
+  return drawWatermarkInPlace(rot,snap);
+}
+function cloneCanvas(src){
+  var c=document.createElement("canvas");c.width=src.width;c.height=src.height;
+  c.getContext("2d").drawImage(src,0,0);
+  return c;
+}
 function canvasBlob(c,cb,q){
   if(c.toBlob)c.toBlob(function(b){cb(b)},'image/jpeg',q||0.94);
   else cb(null);
+}
+/* 單張修圖成品 blob（Promise，resolve {blob,w,h} 或 null）：
+   一般格式同步組裝；修圖原圖要先把原始檔全解析度重新解碼再修，
+   是非同步的，所以統一走 Promise，預備與按下載共用同一份進行中
+   的工作，不重複算大圖。設定中途改了 key 對不上，成品不入快取 */
+var exportPreparing=null;
+function editedBlobPromise(){
+  var k=exportKey();
+  if(exportReady&&exportReady.key===k)return Promise.resolve(exportReady);
+  if(exportPreparing&&exportPreparing.key===k)return exportPreparing.promise;
+  var angle=baseAngle+fineVal(),persp=basePersp,snap=batchSnapshot(),p;
+  if(formatKey==="fullres"){
+    /* 有原始檔就全解析度重解碼；即時取景沒有檔案，origCanvas 本來
+       就是取景影格尺寸，複製一份來修（原地調色不能動預覽那份） */
+    var srcP=rawFile?decodePhotoFile(rawFile,true)
+                    :Promise.resolve(cloneCanvas(origCanvas));
+    p=srcP.then(function(src){
+      var out=buildFullResCanvas(src,angle,persp,snap);
+      var w=out.width,h=out.height;
+      return new Promise(function(res){
+        canvasBlob(out,function(b){res(b?{blob:b,w:w,h:h}:null)},0.98);
+      });
+    });
+  }else{
+    var out2=finalEditedCanvas(),w2=out2.width,h2=out2.height;
+    p=new Promise(function(res){
+      canvasBlob(out2,function(b){res(b?{blob:b,w:w2,h:h2}:null)});
+    });
+  }
+  exportPreparing={key:k,promise:p};
+  p.then(function(r){
+    if(exportPreparing&&exportPreparing.key===k)exportPreparing=null;
+    if(r&&exportKey()===k)exportReady={key:k,blob:r.blob,w:r.w,h:r.h};
+  },function(){
+    if(exportPreparing&&exportPreparing.key===k)exportPreparing=null;
+  });
+  return p;
 }
 function prepareExport(){
   if(!origCanvas)return;
@@ -2012,15 +2105,12 @@ function prepareExport(){
     }
   }
   if(!aiDone||formatKey==="orig")return;
-  var k=exportKey();
-  if(exportReady&&exportReady.key===k)return;
-  canvasBlob(finalEditedCanvas(),function(b){
-    if(b&&exportKey()===k)exportReady={key:k,blob:b};
-  });
+  editedBlobPromise().catch(function(){/* 預備失敗不吵使用者，按下載時再試 */});
 }
 function schedulePrepare(){
   clearTimeout(prepareTimer);
-  prepareTimer=setTimeout(prepareExport,150);
+  /* 修圖原圖是全解析度運算，防抖拉長一點，拖滑桿停頓時不跟預覽搶 CPU */
+  prepareTimer=setTimeout(prepareExport,formatKey==="fullres"?600:150);
 }
 /* 滑桿放開（change）就立刻備好成品 blob，不要等防抖：
    使用者調完馬上點下載時，分享選單必須在點擊手勢內同步叫出，
@@ -2105,23 +2195,28 @@ function exportEdited(){
     if(!aiProcessing)$("aiBtn").click();
     return;
   }
-  var k=exportKey(), f=FORMATS[formatKey], prefix=f.name+"-"+f.w+"x"+f.h;
+  var k=exportKey(), f=FORMATS[formatKey];
+  var prefix=formatKey==="fullres"?"修圖原圖":f.name+"-"+f.w+"x"+f.h;
   if(exportReady&&exportReady.key===k){
     updateDlLabel();
     deliverBlob(exportReady.blob,prefix);return;
   }
-  $("aiStatus").textContent="準備修圖成品中…";
-  canvasBlob(finalEditedCanvas(),function(b){
-    if(!b){$("aiStatus").textContent="成品產生失敗，再點一次下載試試";return}
-    exportReady={key:k,blob:b};
+  $("aiStatus").textContent=formatKey==="fullres"
+    ?"準備修圖原圖中（原尺寸修圖，大圖要等一下）…"
+    :"準備修圖成品中…";
+  editedBlobPromise().then(function(r){
+    if(!r){$("aiStatus").textContent="成品產生失敗，再點一次下載試試";return}
+    if(exportKey()!==k)return; /* 等待期間改了設定，舊成品不送出 */
     /* iPhone 分享選單只能在手指點擊當下叫出，非同步備好再叫會被
        Safari 拒絕（看起來就是下載沒反應）。成品備好後請使用者
        再點一次，這次同步叫出分享選單存進相簿，保證成功；
        其他環境直接下載，不多一次點擊 */
     if((isIOSLike()||inAppBrowser())&&navigator.share){
       $("dlBtn").textContent="成品好了，點我存進相簿";
-      $("aiStatus").textContent=f.name+" "+f.w+"×"+f.h+" 準備好了，再點一次下方按鈕，選「儲存影像」";
-    }else deliverBlob(b,prefix);
+      $("aiStatus").textContent=f.name+" "+r.w+"×"+r.h+" 準備好了，再點一次下方按鈕，選「儲存影像」";
+    }else deliverBlob(r.blob,prefix);
+  }).catch(function(){
+    $("aiStatus").textContent="成品產生失敗，再點一次下載試試";
   });
 }
 /* 原圖下載：有原始 File（相簿/原生相機）就把原始檔原封不動送出
@@ -2196,7 +2291,10 @@ function batchExt(item){
 }
 function batchFileName(item,snap){
   var f=FORMATS[snap.formatKey];
-  var prefix=snap.formatKey==="orig"?"原圖":f.name+"-"+f.w+"x"+f.h;
+  /* 修圖原圖每張尺寸跟各自原圖走（拉正裁邊略小），檔名不標假尺寸 */
+  var prefix=snap.formatKey==="orig"?"原圖"
+    :snap.formatKey==="fullres"?"修圖原圖"
+    :f.name+"-"+f.w+"x"+f.h;
   var idx=batchItems.indexOf(item)+1;
   var ext=snap.formatKey==="orig"?batchExt(item):".jpg";
   return prefix+"-"+batchStamp+"-"+String(idx).padStart(2,"0")+ext;
@@ -2398,6 +2496,9 @@ function activateBatchItem(i,canvasOpt){
     if(token!==activateToken)return;
     photoSeq++;pendingDownload=false;exportReady=null;origReady=null;
     origCanvas=canvas;rawFile=item.file;rawCanvas=null;
+    origSrcW=canvas._srcW||item.srcW||canvas.width;
+    origSrcH=canvas._srcH||item.srcH||canvas.height;
+    item.srcW=origSrcW;item.srcH=origSrcH;
     activeCanvasItemId=item.id;
     baseAngle=item.baseAngle;basePersp=item.persp||0;
     if(!item.crop)item.crop={x:0.5,y:0.5};
@@ -2470,6 +2571,7 @@ async function startBatch(files){
     try{
       var canvas=await decodePhotoFile(item.file);
       if(gen!==batchGen)return
+      item.srcW=canvas._srcW||canvas.width;item.srcH=canvas._srcH||canvas.height;
       var det=detectTilt(canvas);
       item.tilt=det.angle;item.conf=det.conf;item.baseAngle=-det.angle;item.persp=det.persp||0;item.fine=0;
       makeBatchThumbs(item,canvas);
@@ -2527,15 +2629,34 @@ async function refreshBatch(thumbs){
       batchProgress(i,items.length);
       await batchYield();
       try{
-        var canvas=(activeCanvasItemId===item.id&&origCanvas)?origCanvas:await decodePhotoFile(item.file);
-        if(gen!==batchGen){batchRefreshing=false;return}
-        if(needThumb)makeBatchThumbs(item,canvas);
-        if(needExport){
-          var blob=await new Promise(function(res){canvasBlob(finalEditedCanvasFor(canvas,item.baseAngle+item.fine,snap,item.persp||0,item.crop),res)});
+        var canvas=null;
+        /* 縮圖用 1920 工作畫布；一般格式成品也用它。修圖原圖成品
+           例外：另外把原始檔全解析度解碼逐張修（一次一張，修完
+           釋放），不縮小、不裁切、最高畫質 */
+        if(needThumb||(needExport&&snap.formatKey!=="fullres")){
+          canvas=(activeCanvasItemId===item.id&&origCanvas)?origCanvas:await decodePhotoFile(item.file);
           if(gen!==batchGen){batchRefreshing=false;return}
-          if(blob)item.exportReady={key:key,blob:blob,name:batchFileName(item,snap)};
+          if(canvas._srcW){item.srcW=canvas._srcW;item.srcH=canvas._srcH}
+          if(needThumb)makeBatchThumbs(item,canvas);
         }
-        if(canvas!==origCanvas)canvas=null;
+        if(needExport){
+          var outCanvas,quality;
+          if(snap.formatKey==="fullres"){
+            var fullCanvas=await decodePhotoFile(item.file,true);
+            if(gen!==batchGen){batchRefreshing=false;return}
+            item.srcW=fullCanvas.width;item.srcH=fullCanvas.height;
+            outCanvas=buildFullResCanvas(fullCanvas,item.baseAngle+item.fine,item.persp||0,snap);
+            quality=0.98;
+          }else{
+            outCanvas=finalEditedCanvasFor(canvas,item.baseAngle+item.fine,snap,item.persp||0,item.crop);
+          }
+          var outW=outCanvas.width,outH=outCanvas.height;
+          var blob=await new Promise(function(res){canvasBlob(outCanvas,res,quality)});
+          if(gen!==batchGen){batchRefreshing=false;return}
+          if(blob)item.exportReady={key:key,blob:blob,name:batchFileName(item,snap),w:outW,h:outH};
+          outCanvas=null;
+        }
+        if(canvas&&canvas!==origCanvas)canvas=null;
       }catch(e){/* 這張先跳過，下載時再試 */}
       if(needThumb)renderBatchGrid();
     }
@@ -2544,7 +2665,9 @@ async function refreshBatch(thumbs){
   batchRefreshing=false;
   if(!thumbDrag)renderBatchGrid();
   var ok=batchDoneCount();
-  batchStatus(ok+" 張修好了（"+wmNote()+"），拖曳縮圖排序、★設封面、×刪除");
+  batchStatus(ok+" 張修好了（"+wmNote()
+    +(snap.formatKey==="fullres"?"，修圖原圖原尺寸不裁切，拉正裁邊略小":"")
+    +"），拖曳縮圖排序、★設封面、×刪除");
   updateDlLabel();
   if(pendingDownloadAll){
     pendingDownloadAll=false;
@@ -2702,8 +2825,18 @@ window.__seedBatch=function(){
     refreshing:batchRefreshing,ready:batchExportsReady(),active:activeBatchIndex,
     ids:batchItems.map(function(it){return it.id}),
     crops:batchItems.map(function(it){return it.crop?{x:it.crop.x,y:it.crop.y}:null}),
+    srcDims:batchItems.map(function(it){return it.srcW?it.srcW+"x"+it.srcH:null}),
+    exportDims:batchItems.map(function(it){
+      return it.exportReady&&it.exportReady.w?it.exportReady.w+"x"+it.exportReady.h:null}),
     names:batchItems.filter(function(it){return it.status==="done"})
       .map(function(it){return batchFileName(it,snap)})};
+};
+/* 實測用：單張下載成品狀態（格式/原始尺寸/成品尺寸，不影響介面） */
+window.__seedExport=function(){
+  return {formatKey:formatKey,aiDone:aiDone,srcW:origSrcW,srcH:origSrcH,
+    ready:!!(exportReady&&exportReady.key===exportKey()),
+    w:exportReady?exportReady.w||0:0,h:exportReady?exportReady.h||0:0,
+    size:exportReady&&exportReady.blob?exportReady.blob.size:0};
 };
 window.__seedSettings=function(){
   return {saved:savedSettings,styleKey:styleKey,styleIntensity:styleIntensity,
