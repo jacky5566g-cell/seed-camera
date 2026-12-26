@@ -19,7 +19,7 @@
 <!-- 版本號：自動更新檢查靠它比對新舊（見 script 尾端 checkForUpdate）。
      ⚠️ 每次改版上線都要把 content 往上加（日期.序號），
      沒加的話同事手機開啟時比對不到新版、不會自動更新 -->
-<meta name="app-version" content="20261227.3">
+<meta name="app-version" content="20261227.4">
 <style>
 *{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
 html,body{margin:0;height:100%;height:100dvh;background:#000;color:#fff;font-family:-apple-system,"PingFang TC","Noto Sans TC",sans-serif;overflow:hidden}
@@ -539,15 +539,20 @@ window.addEventListener("orientationchange",function(){
    錨點就是 0.5、原生 0.5x，公式自動化簡成 倍率=zoom，不需特例猜測。
    每次切換都讀回 getSettings().zoom 核對，讀不到或對不上就不算成功。 */
 var lensDevices={wide:null,main:null,virtual:null,tele:null};
+var lensDeviceLists={wide:[],main:[],virtual:[],tele:[]};
 var lensKindById={}, lensLabelById={}, allVideoIds=[];
 function classifyLabel(label){
   var s=(label||"").toLowerCase();
   if(!s)return "unknown";
   if(/front|前置|自拍|原深感|truedepth/.test(s))return "front";
-  if(/dual|triple|雙鏡頭|三鏡頭|多鏡頭|雙廣|雙攝|三攝|雙相機|三相機/.test(s))return "virtual";
+  if(/dual|triple|雙鏡頭|三鏡頭|多鏡頭|雙廣|雙攝|三攝|雙相機|三相機|雙鏡|三鏡/.test(s))return "virtual";
   if(/ultra|超廣/.test(s))return "wide";
   if(/tele|長焦|望遠/.test(s))return "tele";
-  if(/back|後置|後鏡頭|後相機|environment|rear|wide|廣角/.test(s))return "main";
+  /* 主鏡頭要名稱真的寫廣角/wide 才算：「Back Camera／後置相機」這種
+     通用名在 iPhone 上常是虛擬多鏡頭的預設裝置，誤判成主鏡頭會讓
+     倍率錨點算錯、0.5x（13mm）切不過去。通用名留 unknown，
+     開啟後再用 zoom 範圍推斷（min<=0.5 就是能到超廣角的虛擬裝置） */
+  if(/back wide|wide camera|後置廣角|廣角相機|廣角鏡頭|主鏡頭|main camera/.test(s))return "main";
   return "unknown";
 }
 function nativeMag(kind){
@@ -576,7 +581,9 @@ function enumerateLenses(){
   if(!navigator.mediaDevices||!navigator.mediaDevices.enumerateDevices)return Promise.resolve();
   return navigator.mediaDevices.enumerateDevices().then(function(devs){
     lensDevices={wide:null,main:null,virtual:null,tele:null};
+    lensDeviceLists={wide:[],main:[],virtual:[],tele:[]};
     lensKindById={};lensLabelById={};allVideoIds=[];
+    var unknownIds=[];
     for(var i=0;i<devs.length;i++){
       var d=devs[i];
       if(d.kind!=="videoinput")continue;
@@ -584,9 +591,26 @@ function enumerateLenses(){
       var kind=classifyLabel(d.label);
       lensKindById[d.deviceId]=kind;
       lensLabelById[d.deviceId]=d.label||"";
-      if(kind==="front"||kind==="unknown")continue;
-      if(!lensDevices[kind])lensDevices[kind]=d.deviceId;
+      if(kind==="front")continue;
+      if(kind==="unknown"){unknownIds.push(d.deviceId);continue}
+      lensDeviceLists[kind].push(d.deviceId);
     }
+    /* 虛擬裝置可能有兩顆（雙廣角＋三鏡頭）：三鏡頭涵蓋 13/26/52mm
+       最完整，排前面先試；只記第一顆的話，排到雙廣角或開失敗就
+       沒備援，0.5x 會直接消失 */
+    lensDeviceLists.virtual.sort(function(a,b){
+      var ta=/triple|三/.test((lensLabelById[a]||"").toLowerCase())?0:1;
+      var tb=/triple|三/.test((lensLabelById[b]||"").toLowerCase())?0:1;
+      return ta-tb;
+    });
+    /* 名稱判不出的後鏡頭只剩一顆、且超廣角已確認時，那顆就是
+       主鏡頭（或通用名的虛擬裝置，開啟後 zoom 範圍會再校正錨點） */
+    if(lensDeviceLists.wide.length&&!lensDeviceLists.main.length&&unknownIds.length===1){
+      lensKindById[unknownIds[0]]="main";
+      lensDeviceLists.main.push(unknownIds[0]);
+    }
+    for(var k in lensDeviceLists)
+      lensDevices[k]=lensDeviceLists[k].length?lensDeviceLists[k][0]:null;
   }).catch(function(){});
 }
 function stopStream(){
@@ -608,19 +632,32 @@ function openDevice(deviceId,kind,allowFallback){
     return Promise.resolve(false);
   }
   stopStream();
-  /* allowFallback 只給「開相機」用：指定鏡頭或尺寸要求被拒時，
-     逐級放寬到最基本的 video:true，先讓畫面活起來再說。
-     切換焦段時不放寬，免得拿到錯的鏡頭還以為切換成功。 */
-  var attempts=[deviceId?Object.assign({deviceId:{exact:deviceId}},camDims())
-                         :Object.assign({facingMode:"environment"},camDims())];
+  /* 切換焦段時指定鏡頭只試同一顆、絕不放寬到別顆（拿到錯的鏡頭
+     還以為切換成功更糟），但要重試：iOS 剛 stop() 上一顆實體鏡頭
+     就立刻開下一顆，常被 NotReadableError／AbortError 擋下，
+     上一版只試一次就放棄，0.5x 超廣角就是這樣「跑掉」的。
+     重試順序：exact＋尺寸 → 稍等 exact 不帶尺寸 → exact＋尺寸。
+     allowFallback 只給「開相機」用，逐級放寬到 video:true，
+     先讓畫面活起來再說。 */
+  var attempts=[];
+  if(deviceId){
+    attempts.push(Object.assign({deviceId:{exact:deviceId}},camDims()));
+    attempts.push({deviceId:{exact:deviceId}});
+    attempts.push(Object.assign({deviceId:{exact:deviceId}},camDims()));
+  }else{
+    attempts.push(Object.assign({facingMode:"environment"},camDims()));
+  }
   if(allowFallback){
     if(deviceId)attempts.push(Object.assign({facingMode:"environment"},camDims()));
     attempts.push({facingMode:"environment"});
     attempts.push(true);
   }
   function tryAt(i){
-    return navigator.mediaDevices.getUserMedia({video:attempts[i],audio:false})
-    .then(onStream)
+    var wait=(i>0&&deviceId)?new Promise(function(res){setTimeout(res,300)})
+                             :Promise.resolve();
+    return wait.then(function(){
+      return navigator.mediaDevices.getUserMedia({video:attempts[i],audio:false});
+    }).then(onStream)
     .catch(function(err){
       lastCamError=err;stream=null;
       if(i+1<attempts.length)return tryAt(i+1);
@@ -640,7 +677,13 @@ function openDevice(deviceId,kind,allowFallback){
       }
     };
     var settings=(track.getSettings&&track.getSettings())||{};
-    currentDeviceId=settings.deviceId||deviceId||null;
+    /* getSettings().deviceId 有時跟 enumerateDevices 的 id 對不起來
+       （Safari 實測過）：指定鏡頭開啟時，若回報的 id 不在清單裡，
+       以請求的 id 為準，否則之後「是不是同一顆」的判斷全錯，
+       切換與還原都會去開一顆不存在的鏡頭 */
+    var sid=settings.deviceId||null;
+    currentDeviceId=(deviceId&&(!sid||allVideoIds.indexOf(sid)<0))
+      ?deviceId:(sid||deviceId||null);
     zoomCap=(track.getCapabilities&&track.getCapabilities().zoom)||null;
     currentLabel=track.label||lensLabelById[currentDeviceId]||"";
     applyDigital(1);fitVideo();
@@ -648,10 +691,18 @@ function openDevice(deviceId,kind,allowFallback){
        名稱判讀不到時用 zoom 範圍推斷：min<=0.5 的是虛擬多鏡頭 */
     var actualKind=classifyLabel(currentLabel);
     if(actualKind==="unknown")actualKind=lensKindById[currentDeviceId]||"unknown";
-    if(actualKind==="unknown"&&zoomCap&&zoomCap.min<=0.51)actualKind="virtual";
+    /* zoom 能到 0.5 的只有能切超廣角的虛擬多鏡頭：名稱判成
+       主鏡頭／unknown 但 zoom 範圍證明它是虛擬裝置時，以範圍為準 */
+    if((actualKind==="unknown"||actualKind==="main")&&zoomCap&&zoomCap.min<=0.51)
+      actualKind="virtual";
     currentKind=actualKind;
     
-    if(deviceId&&currentDeviceId&&currentDeviceId!==deviceId&&actualKind!=="unknown"&&kind&&actualKind!==kind){
+    /* 拿到別顆鏡頭才算失敗，但虛擬多鏡頭涵蓋所有焦段、超廣角
+       也能達成 0.5x，這兩種不算開錯，交給 achieveOnCurrent 驗證；
+       真正要擋的是要超廣角卻拿到主鏡頭／長焦這種達不到的 */
+    if(deviceId&&currentDeviceId&&currentDeviceId!==deviceId&&kind&&
+       actualKind!=="unknown"&&actualKind!==kind&&actualKind!=="virtual"&&
+       !(kind==="virtual"&&actualKind==="wide")){
       return false;
     }
     return true;
@@ -677,23 +728,43 @@ function snapMag(m){
   }
   return bd<0.12?best:null;
 }
+function zoomMatches(v){
+  var got=rawZoom();
+  return got!==null&&Math.abs(got-v)<=Math.max(0.03,v*0.03);
+}
+function waitZoom(v,ms){
+  /* 虛擬裝置 zoom 跨過實體鏡頭邊界（例如 1x→0.5x 切超廣角）時，
+     iOS 切鏡頭要一點時間，getSettings().zoom 不會立刻更新。
+     上一版只等 120ms 就讀回核對，讀到舊值就判失敗、把已切好的
+     0.5x 又退回去。改成輪詢到逾時為止。 */
+  var deadline=Date.now()+ms;
+  return new Promise(function(res){
+    (function poll(){
+      if(zoomMatches(v))return res(true);
+      if(Date.now()>=deadline)return res(zoomMatches(v));
+      setTimeout(poll,90);
+    })();
+  });
+}
 function applyRawZoom(v){
   if(!stream||!zoomCap)return Promise.resolve(false);
   v=Math.max(zoomCap.min,Math.min(zoomCap.max,v));
+  if(zoomMatches(v))return Promise.resolve(true);
   var track=stream.getVideoTracks()[0];
   /* 只送 zoom，絕不夾帶寬高：上一版把依握持對調過的寬高一起塞進
      applyConstraints，每按一次焦段就可能讓 WebKit 重新挑格式、
      把串流方向弄反，zoom 也可能整組被忽略，焦距因此一直不對。
      advanced 裡的 zoom 瀏覽器可以默默跳過，所以一定要讀回核對，
-     讀不到 zoom 就不算成功。 */
+     讀不到 zoom 就不算成功；advanced 被忽略時再試 top-level exact，
+     兩種寫法都試過、讀回都對不上才算真的切不過去。 */
   return track.applyConstraints({advanced:[{zoom:v}]})
-  .then(function(){
-    return new Promise(function(res){setTimeout(res,120)});
-  }).then(function(){
-    var got=rawZoom();
-    
-    if(got===null)return false;
-    return Math.abs(got-v)<=Math.max(0.03,v*0.03);
+  .catch(function(){})
+  .then(function(){return waitZoom(v,650)})
+  .then(function(ok){
+    if(ok||!stream)return ok;
+    return track.applyConstraints({zoom:{exact:v}})
+      .catch(function(){return track.applyConstraints({zoom:v}).catch(function(){})})
+      .then(function(){return waitZoom(v,650)});
   }).catch(function(){return false});
 }
 /* 在目前這顆鏡頭上達成倍率 z：zoom 值依錨點公式換算
@@ -728,21 +799,49 @@ function achieveOnCurrent(z){
   });
 }
 var FOCAL_LABEL={"0.5":"0.5x · 13mm 超廣角","1":"1x · 26mm 主鏡頭","2":"2x · 52mm"};
-function tryDeviceThenAchieve(deviceId,kind,z){
-  if(!deviceId||deviceId===currentDeviceId)return Promise.resolve(false);
+function tryDeviceThenAchieve(deviceId,kind,z,forceReopen){
+  if(!deviceId)return Promise.resolve(false);
+  /* 同一顆通常不用重開；但目前裝置上 zoom 套不上去時（achieveOnCurrent
+     已失敗），重開一次讓 iOS 把 zoom 洗回預設再套，有機會救回來 */
+  if(deviceId===currentDeviceId&&stream&&!forceReopen)return Promise.resolve(false);
   return openDevice(deviceId,kind).then(function(opened){
     if(!opened)return false;
     return achieveOnCurrent(z);
   });
 }
-/* 鏡頭名稱全空（App 內 webview 常見）時分類無從下手，逐顆開啟探測：
-   zoom 範圍 min<=0.5 的是能到超廣角的虛擬多鏡頭，名稱判得出超廣角
-   的也可以；都找不到就開回原本那顆，不把使用者丟在未知鏡頭上。 */
+function tryDeviceList(ids,kind,z,forceReopen){
+  var i=0;
+  function next(){
+    if(i>=ids.length)return Promise.resolve(false);
+    return tryDeviceThenAchieve(ids[i++],kind,z,forceReopen)
+      .then(function(ok){return ok||next()});
+  }
+  return next();
+}
+/* 鏡頭名稱全空（App 內 webview 常見）或已知鏡頭開失敗時，逐顆開啟
+   其餘後鏡頭探測：zoom 範圍 min<=0.5 的是能到超廣角的虛擬多鏡頭，
+   名稱判得出超廣角／虛擬的也可以。名稱判不出的後鏡頭只剩一顆、
+   且主鏡頭或長焦已確認時，剩下那顆只可能是超廣角，也接受——
+   上一版探測條件太窄，這種情況直接放棄，0.5x 就消失了。
+   都找不到就開回原本那顆，不把使用者丟在未知鏡頭上。 */
 function probeForWide(z){
-  if(lensDevices.virtual||lensDevices.wide)return Promise.resolve(false);
   var origId=currentDeviceId, origKind=currentKind;
+  var unknownRear=allVideoIds.filter(function(id){
+    return lensKindById[id]==="unknown";
+  });
+  var deduceWide=unknownRear.length===1&&
+    !!(lensDevices.main||lensDevices.tele||lensDevices.wide);
   var ids=allVideoIds.filter(function(id){
-    return id!==origId&&lensKindById[id]!=="front";
+    var k=lensKindById[id];
+    return id!==origId&&k!=="front"&&k!=="main"&&k!=="tele";
+  });
+  /* 虛擬／超廣角排前面先試，unknown 最後 */
+  ids.sort(function(a,b){
+    var rank=function(id){
+      var k=lensKindById[id];
+      return k==="virtual"?0:(k==="wide"?1:2);
+    };
+    return rank(a)-rank(b);
   });
   var i=0;
   function next(){
@@ -752,10 +851,14 @@ function probeForWide(z){
       return Promise.resolve(false);
     }
     var id=ids[i++];
-    return openDevice(id,null).then(function(opened){
-      if(opened&&((zoomCap&&zoomCap.min<=0.51)||currentKind==="wide"||currentKind==="virtual"))
-        return achieveOnCurrent(z).then(function(ok){return ok||next()});
-      return next();
+    return openDevice(id,lensKindById[id]||null).then(function(opened){
+      if(!opened)return next();
+      var isWide=(zoomCap&&zoomCap.min<=0.51)||
+        currentKind==="wide"||currentKind==="virtual"||
+        (deduceWide&&lensKindById[id]==="unknown");
+      if(!isWide)return next();
+      if(currentKind==="unknown")currentKind="wide";
+      return achieveOnCurrent(z).then(function(ok){return ok||next()});
     });
   }
   return next();
@@ -771,37 +874,59 @@ function setZoom(z,quiet){
   }
   if(switching)return Promise.resolve(false);
   switching=true;$("zoomRow").className="busy";
+  var prevId=currentDeviceId, prevKind=currentKind, prevZoom=zoomMode;
+  /* 鏡頭清單只在開相機時抓一次是上一版的洞：剛授權那一刻 Safari
+     常還沒給名稱，清單全是 unknown，之後按 0.5x 無鏡可切。
+     要切的焦段找不到對應鏡頭時，先重新列一次（授權後名稱就有了） */
+  var needEnum=(z===0.5&&!lensDevices.virtual&&!lensDevices.wide)||
+    (z!==0.5&&currentKind==="wide"&&!lensDevices.main&&!lensDevices.virtual)||
+    !allVideoIds.length;
+  var prep=needEnum?enumerateLenses():Promise.resolve();
   /* 虛擬三鏡頭 zoom 0.5–10 一顆就涵蓋 13/26/52mm，iOS 會自己切
      實體鏡頭，跟相機 App 一樣，先在目前裝置上用 zoom 達成；
-     達不到才切實體鏡頭：0.5x 切虛擬/超廣角（名稱全空時逐顆探測），
+     達不到才切實體鏡頭：0.5x 依序試每一顆虛擬（強制重開也試）、
+     每一顆超廣角、再逐顆探測其餘後鏡頭；
      1x/2x 若目前在實體超廣角上，優先切主鏡頭/虛擬，畫質比裁切好 */
-  var chain;
-  if(z===0.5){
-    chain=achieveOnCurrent(z)
-      .then(function(ok){return ok||tryDeviceThenAchieve(lensDevices.virtual,"virtual",z)})
-      .then(function(ok){return ok||tryDeviceThenAchieve(lensDevices.wide,"wide",z)})
-      .then(function(ok){return ok||probeForWide(z)})
+  var chain=prep.then(function(){
+    if(z===0.5){
+      return achieveOnCurrent(z)
+        .then(function(ok){return ok||tryDeviceList(lensDeviceLists.virtual,"virtual",z,true)})
+        .then(function(ok){return ok||tryDeviceList(lensDeviceLists.wide,"wide",z,true)})
+        .then(function(ok){return ok||probeForWide(z)})
+        .then(function(ok){return ok||achieveOnCurrent(z)});
+    }
+    if(currentKind==="wide"&&(lensDevices.main||lensDevices.virtual)){
+      return tryDeviceList(lensDeviceLists.main,"main",z)
+        .then(function(ok){return ok||tryDeviceList(lensDeviceLists.virtual,"virtual",z)})
+        .then(function(ok){return ok||achieveOnCurrent(z)});
+    }
+    return achieveOnCurrent(z)
+      .then(function(ok){return ok||tryDeviceList(lensDeviceLists.main,"main",z)})
+      .then(function(ok){return ok||tryDeviceList(lensDeviceLists.virtual,"virtual",z)})
+      .then(function(ok){return ok||tryDeviceList(lensDeviceLists.wide,"wide",z)})
       .then(function(ok){return ok||achieveOnCurrent(z)});
-  }else if(currentKind==="wide"&&(lensDevices.main||lensDevices.virtual)){
-    chain=tryDeviceThenAchieve(lensDevices.main,"main",z)
-      .then(function(ok){return ok||tryDeviceThenAchieve(lensDevices.virtual,"virtual",z)})
-      .then(function(ok){return ok||achieveOnCurrent(z)});
-  }else{
-    chain=achieveOnCurrent(z)
-      .then(function(ok){return ok||tryDeviceThenAchieve(lensDevices.main,"main",z)})
-      .then(function(ok){return ok||tryDeviceThenAchieve(lensDevices.virtual,"virtual",z)})
-      .then(function(ok){return ok||tryDeviceThenAchieve(lensDevices.wide,"wide",z)})
-      .then(function(ok){return ok||achieveOnCurrent(z)});
-  }
+  });
   return chain.then(function(ok){
     if(ok){
+      /* 切成功才記住焦段：上一版一按就存，切失敗也存，下次開啟
+         又自動往切不過去的焦段跑，看起來就像焦段跑掉了 */
+      saveSettings({zoom:z});
       if(!quiet)msg(FOCAL_LABEL[String(z)],1600);
       return true;
     }
-    var restore=stream?Promise.resolve():openDevice(lensDevices.main,null,true);
-    return restore.then(function(){
+    /* 失敗就回到切換前那顆鏡頭與焦段，不把使用者丟在探測到一半
+       的未知鏡頭上；原鏡頭也開不回來才放寬到 facingMode */
+    var restore;
+    if(stream&&currentDeviceId===prevId)restore=Promise.resolve(true);
+    else if(prevId)restore=openDevice(prevId,prevKind);
+    else restore=Promise.resolve(false);
+    return restore.then(function(opened){
+      if(opened&&prevZoom)return achieveOnCurrent(prevZoom);
+      if(!stream)return openDevice(lensDevices.main,null,true);
+      return false;
+    }).then(function(){
       if(!stream){enterNativeFallback();return false}
-      zoomMode=stream?snapMag(actualMag()):null;
+      zoomMode=snapMag(actualMag());
       updateZoomUI();
       /* 抓不到 0.5x 是網頁相機的硬限制，明講並給替代做法，
          就算是一打開自動切換失敗也要讓使用者知道，不假裝 */
@@ -812,6 +937,9 @@ function setZoom(z,quiet){
   }).then(function(r){
     switching=false;$("zoomRow").className="";
     return r;
+  }).catch(function(){
+    switching=false;$("zoomRow").className="";
+    return false;
   });
 }
 function reopenForOrientation(){
@@ -846,6 +974,8 @@ function initCam(){
     return enumerateLenses().then(function(){
       if(currentKind==="unknown"&&lensKindById[currentDeviceId])
         currentKind=lensKindById[currentDeviceId];
+      if((currentKind==="unknown"||currentKind==="main")&&zoomCap&&zoomCap.min<=0.51)
+        currentKind="virtual";
       if(!currentLabel)currentLabel=lensLabelById[currentDeviceId]||"";
       
       /* 一打開就用最廣的 0.5x（13mm）拍房子；從備援模式重試成功時
@@ -858,8 +988,10 @@ function initCam(){
 (function(){
   var btns=document.querySelectorAll("#zoomRow button");
   for(var i=0;i<btns.length;i++)(function(btn){
-    btn.onclick=function(){userZoomed=true;var z=parseFloat(btn.getAttribute("data-z"));saveSettings({zoom:z});setZoom(z)};
+    /* 焦段在 setZoom 切成功後才存，這裡不先存 */
+    btn.onclick=function(){userZoomed=true;setZoom(parseFloat(btn.getAttribute("data-z")))};
   })(btns[i]);
+  updateZoomUI();
 })();
 
 
@@ -3052,10 +3184,11 @@ function updateReloadBlocked(){
 }
 function cleanUpdateParams(){
   try{
-    var u=new URL(location.href);
-    if(u.searchParams.has("_upd")||u.searchParams.has("_u")){
-      u.searchParams.delete("_upd");u.searchParams.delete("_u");
-      history.replaceState(null,"",u.toString());
+    var q=new URLSearchParams(location.search);
+    if(q.has("_upd")||q.has("_u")){
+      q.delete("_upd");q.delete("_u");
+      var qs=q.toString();
+      history.replaceState(null,"",location.pathname+(qs?"?"+qs:""));
     }
   }catch(e){}
 }
@@ -3065,9 +3198,8 @@ function checkForUpdate(){
   var now=Date.now();
   if(now-lastUpdateCheck<30000)return;
   lastUpdateCheck=now;updateCheckBusy=true;
-  var url;
-  try{var u=new URL(location.href);u.hash="";u.searchParams.set("_u",String(now));url=u.toString()}
-  catch(e){updateCheckBusy=false;return}
+  /* 只抓同目錄的 index.html 比版本，不讀、不分享頁面網址 */
+  var url="index.html?_u="+now;
   fetch(url,{cache:"no-store",credentials:"same-origin"}).then(function(r){
     return r.ok?r.text():"";
   }).then(function(html){
@@ -3079,7 +3211,7 @@ function checkForUpdate(){
     var tried="";
     try{tried=window.sessionStorage.getItem("seed-camera-updated-to")||""}catch(e){}
     var urlUpd="";
-    try{urlUpd=new URL(location.href).searchParams.get("_upd")||""}catch(e){}
+    try{urlUpd=new URLSearchParams(location.search).get("_upd")||""}catch(e){}
     if(tried===remote||urlUpd===remote)return;
     if(updateReloadBlocked())return;
     try{window.sessionStorage.setItem("seed-camera-updated-to",remote)}catch(e){}
@@ -3088,10 +3220,10 @@ function checkForUpdate(){
     setTimeout(function(){
       if($("preview").classList.contains("open")||batchItems.length>0){updatePendingReload=false;return}
       try{
-        var u2=new URL(location.href);u2.hash="";
-        u2.searchParams.set("_upd",remote);
-        u2.searchParams.set("_u",String(Date.now()));
-        location.replace(u2.toString());
+        var q2=new URLSearchParams(location.search);
+        q2.set("_upd",remote);
+        q2.set("_u",String(Date.now()));
+        location.replace(location.pathname+"?"+q2.toString());
       }catch(e){location.reload()}
     },700);
   }).catch(function(){updateCheckBusy=false});
