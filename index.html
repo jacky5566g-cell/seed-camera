@@ -19,7 +19,7 @@
 <!-- 版本號：自動更新檢查靠它比對新舊（見 script 尾端 checkForUpdate）。
      ⚠️ 每次改版上線都要把 content 往上加（日期.序號），
      沒加的話同事手機開啟時比對不到新版、不會自動更新 -->
-<meta name="app-version" content="20261227.4">
+<meta name="app-version" content="20261227.5">
 <style>
 *{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
 html,body{margin:0;height:100%;height:100dvh;background:#000;color:#fff;font-family:-apple-system,"PingFang TC","Noto Sans TC",sans-serif;overflow:hidden}
@@ -50,6 +50,12 @@ video{pointer-events:none;position:absolute;left:50%;top:50%;width:100vw;height:
 #fsBtn{display:flex;align-items:center;gap:6px;padding:7px 11px;border-radius:999px;background:rgba(0,0,0,.45);border:1px solid rgba(255,255,255,.4);font-size:12.5px;font-weight:800;color:rgba(255,255,255,.92)}
 #fsBtn .ico{width:14px;height:14px;flex:none}
 #fsBtn:active{background:rgba(255,255,255,.25)}
+/* 鏡頭診斷：小按鈕開關，面板只顯示目前鏡頭/zoom/解析度方便回報比對，
+   半透明小字浮在左上、不吃點擊、不擋取景主體 */
+#diagBtn{display:flex;align-items:center;padding:7px 11px;border-radius:999px;background:rgba(0,0,0,.45);border:1px solid rgba(255,255,255,.4);font-size:12.5px;font-weight:800;color:rgba(255,255,255,.85)}
+#diagBtn.on{background:#ffd60a;border-color:#ffd60a;color:#1a1200}
+#diag{position:absolute;z-index:10;left:calc(env(safe-area-inset-left,0px) + 12px);top:calc(env(safe-area-inset-top,0px) + 52px);display:none;max-width:min(80vw,350px);padding:8px 10px;border-radius:10px;background:rgba(0,0,0,.62);border:1px solid rgba(255,255,255,.28);font:11px/1.55 ui-monospace,Menlo,monospace;color:rgba(255,255,255,.94);white-space:pre-wrap;word-break:break-all;pointer-events:none}
+#diag.open{display:block}
 /* 加入主畫面引導（iPhone 用）：底部浮卡，步驟講完就關，不常駐擋畫面 */
 #fsGuide{position:fixed;inset:0;z-index:30;display:none;align-items:flex-end;justify-content:center;background:rgba(0,0,0,.55)}
 #fsGuide.open{display:flex}
@@ -105,7 +111,7 @@ video{pointer-events:none;position:absolute;left:50%;top:50%;width:100vw;height:
 body.native #nativeNote{display:block}
 body.native #shutter{background:#fff}
 body.native #fallback{background:radial-gradient(120% 90% at 50% 30%,#2a2a30 0%,#101013 62%,#000 100%)}
-body.native #level,body.native #levelBtn,body.native #levelHint,body.native #zoomRow,body.native #grid,body.native #gridBtn{display:none!important}
+body.native #level,body.native #levelBtn,body.native #levelHint,body.native #zoomRow,body.native #grid,body.native #gridBtn,body.native #diagBtn,body.native #diag{display:none!important}
 /* 檔案 input 不能用 hidden/display:none：LINE 內建瀏覽器與 iOS 會擋掉
    程式化 click 隱藏 input，快門按了沒反應就是這個原因。改成 1px 透明
    但存在於畫面上，快門/相簿/一鍵修圖本身是綁定 input 的 label，
@@ -271,7 +277,9 @@ body.native #level,body.native #levelBtn,body.native #levelHint,body.native #zoo
   <div id="viewBtns">
     <button id="gridBtn" class="on" aria-pressed="true" aria-label="九宮格線開關"><span class="ico" aria-hidden="true"></span>九宮格</button>
     <button id="fsBtn" aria-label="全螢幕拍照"><svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/></svg><span id="fsLabel">全螢幕</span></button>
+    <button id="diagBtn" aria-pressed="false" aria-label="鏡頭診斷資訊開關">診斷</button>
   </div>
+  <div id="diag" aria-hidden="true"></div>
   <div id="bottom">
     <div id="zoomRow"><div class="seg">
       <button data-z="0.5" aria-label="0.5倍，13mm超廣角">0.5x<span class="mm">13mm</span></button><button data-z="1" aria-label="1倍，26mm主鏡頭">1x<span class="mm">26mm</span></button><button data-z="2" aria-label="2倍，52mm">2x<span class="mm">52mm</span></button>
@@ -460,15 +468,27 @@ function applyDigital(f){
   video.style.transform="translate(-50%,-50%)"+(f>1?" scale("+f+")":"");
   $("fallback").style.transform=f>1?"scale("+f+")":"";
 }
-/* 手動 cover：依串流實際像素把 video 放大到鋪滿整個取景區、置中裁切，
-   不靠 object-fit（iOS Safari 實機證明不可靠，畫面會縮小留黑邊） */
+/* 手動 contain：整個串流畫面完整顯示、絕不裁切，取景看到的＝拍到的。
+   上一版 cover 鋪滿全螢幕：4:3 串流塞進 19.5:9 螢幕，橫拍上下各裁掉、
+   直拍左右各裁掉，實際只看到約 61% 的畫面高度/寬度——這就是 0.5x
+   跟 iPhone 相機 App 比起來「不夠廣」的主因（原生相機也是完整顯示
+   4:3、兩側留黑邊放控制鈕）。改 contain 後黑邊就是原生相機的樣子，
+   快門/焦距鈕剛好落在黑邊上。手動算像素不靠 object-fit（iOS Safari
+   對 video 的 object-fit 不可靠，實機畫面會縮小留黑邊）。
+   九宮格跟著 video 實際矩形走，三分線才是照片的三分線。 */
+var viewRect={w:0,h:0};
 function fitVideo(){
   var stage=$("stage"),cw=stage.clientWidth,ch=stage.clientHeight;
   if(!cw||!ch)return;
   var vw=video.videoWidth||3,vh=video.videoHeight||4;
-  var s=Math.max(cw/vw,ch/vh);
-  video.style.width=Math.ceil(vw*s)+"px";
-  video.style.height=Math.ceil(vh*s)+"px";
+  var s=Math.min(cw/vw,ch/vh);
+  var w=Math.floor(vw*s),h=Math.floor(vh*s);
+  video.style.width=w+"px";
+  video.style.height=h+"px";
+  viewRect={w:w,h:h};
+  var g=$("grid");
+  g.style.left=((cw-w)/2)+"px";g.style.top=((ch-h)/2)+"px";
+  g.style.width=w+"px";g.style.height=h+"px";g.style.right="auto";g.style.bottom="auto";
 }
 function isLandscape(){return window.innerWidth>window.innerHeight}
 /* 實際握持方向（由重力感應算出，見 onOrient）：0 直立、90 橫向（機身上緣朝左）、
@@ -621,7 +641,14 @@ function camDims(){
   /* 寬高永遠以感光元件的橫向為準要求 4:3，絕不依握持方向對調：
      iOS 收到 width>height 的要求後，會自己依握持方向把畫面轉成
      直式或橫式給網頁。上一版先依握持把寬高對調再送出，等於轉兩次，
-     結果橫拍拿到直式串流、直拍拿到橫式串流，方向完全反過來。 */
+     結果橫拍拿到直式串流、直拍拿到橫式串流，方向完全反過來。
+     解析度要求拉到感光元件原生 4:3 上限（4032×3024）：ideal 只是
+     偏好、拿不到就給最接近的，不會失敗；要求太低（舊版 1920×1440）
+     有機會讓 WebKit 挑到裁切過視野的格式。開出來若不是 4:3
+     （例如 16:9 中心裁切），openDevice 會退回標準尺寸重開一次。 */
+  return {width:{ideal:4032},height:{ideal:3024}};
+}
+function camDimsStd(){
   return {width:{ideal:1920},height:{ideal:1440}};
 }
 /* 開指定鏡頭並核對實際拿到的裝置；拿到別顆鏡頭回傳 false（串流仍開著，
@@ -642,13 +669,14 @@ function openDevice(deviceId,kind,allowFallback){
   var attempts=[];
   if(deviceId){
     attempts.push(Object.assign({deviceId:{exact:deviceId}},camDims()));
+    attempts.push(Object.assign({deviceId:{exact:deviceId}},camDimsStd()));
     attempts.push({deviceId:{exact:deviceId}});
-    attempts.push(Object.assign({deviceId:{exact:deviceId}},camDims()));
   }else{
     attempts.push(Object.assign({facingMode:"environment"},camDims()));
+    attempts.push(Object.assign({facingMode:"environment"},camDimsStd()));
   }
   if(allowFallback){
-    if(deviceId)attempts.push(Object.assign({facingMode:"environment"},camDims()));
+    if(deviceId)attempts.push(Object.assign({facingMode:"environment"},camDimsStd()));
     attempts.push({facingMode:"environment"});
     attempts.push(true);
   }
@@ -657,7 +685,22 @@ function openDevice(deviceId,kind,allowFallback){
                              :Promise.resolve();
     return wait.then(function(){
       return navigator.mediaDevices.getUserMedia({video:attempts[i],audio:false});
-    }).then(onStream)
+    }).then(function(st){
+      var r=onStream(st);
+      /* 第一順位（最高解析度）開出來卻不是 4:3，多半是 16:9 中心
+         裁切格式、視野比原生窄：停掉改用標準 4:3 尺寸重開一次。
+         只在第一順位檢查，避免每種格式都重開、畫面一直閃。 */
+      if(i===0&&attempts.length>1){
+        var t=st.getVideoTracks()[0];
+        var stg=(t.getSettings&&t.getSettings())||{};
+        var w=stg.width||video.videoWidth,h=stg.height||video.videoHeight;
+        if(w&&h&&Math.max(w,h)/Math.min(w,h)>1.45){
+          stopStream();
+          return tryAt(i+1);
+        }
+      }
+      return r;
+    })
     .catch(function(err){
       lastCamError=err;stream=null;
       if(i+1<attempts.length)return tryAt(i+1);
@@ -778,6 +821,18 @@ function achieveOnCurrent(z){
   var tryZoom=canZoom?applyRawZoom(need):Promise.resolve(false);
   return tryZoom.then(function(ok){
     if(ok){
+      /* 最廣焦段再硬壓一次 zoom=min：zoomMatches 容差內（例如停在
+         0.52）就算成功，但視野就是比原生 0.5x 窄一截。best-effort
+         直接送 exact min、不驗證不判失敗，壓得下去就跟原生一樣廣 */
+      if(zoomCap&&need<=zoomCap.min+0.001&&stream){
+        var rz0=rawZoom();
+        if(rz0!==null&&rz0>zoomCap.min+0.005){
+          try{
+            var tr=stream.getVideoTracks()[0];
+            tr.applyConstraints({zoom:{exact:zoomCap.min}}).catch(function(){});
+          }catch(e){}
+        }
+      }
       applyDigital(1);zoomMode=z;updateZoomUI();
       return true;
     }
@@ -889,7 +944,15 @@ function setZoom(z,quiet){
      1x/2x 若目前在實體超廣角上，優先切主鏡頭/虛擬，畫質比裁切好 */
   var chain=prep.then(function(){
     if(z===0.5){
-      return achieveOnCurrent(z)
+      /* 0.5x 優先切實體超廣角 deviceId（感光元件完整視野），
+         虛擬裝置 zoom=0.5 當備援：虛擬裝置的 zoom 換算/格式有機會
+         被 WebKit 裁一截，實測視野比原生相機窄。已經在實體超廣角
+         上就直接達成，不重開。實體開失敗才退虛擬、再探測。 */
+      var first=(currentKind==="wide")
+        ?achieveOnCurrent(z)
+        :tryDeviceList(lensDeviceLists.wide,"wide",z)
+           .then(function(ok){return ok||achieveOnCurrent(z)});
+      return first
         .then(function(ok){return ok||tryDeviceList(lensDeviceLists.virtual,"virtual",z,true)})
         .then(function(ok){return ok||tryDeviceList(lensDeviceLists.wide,"wide",z,true)})
         .then(function(ok){return ok||probeForWide(z)})
@@ -994,6 +1057,36 @@ function initCam(){
   updateZoomUI();
 })();
 
+/* 鏡頭診斷面板：顯示目前實際鏡頭名稱/種類、zoom 值與範圍、串流解析度、
+   顯示矩形，方便跟 iPhone 相機 App 的 0.5x 比對回報（到底切到實體
+   超廣角還是虛擬裝置、zoom 有沒有停在 min、格式是不是 4:3）。
+   預設關閉、左上角小按鈕開關、設定記住，不擋取景。 */
+var diagOn=savedSettings.diag===true, diagTimer=null;
+function updateDiag(){
+  if(!diagOn)return;
+  var rz=rawZoom();
+  var ver=(document.querySelector('meta[name="app-version"]')||{}).content||"?";
+  var lines=["版本 "+ver,
+    "鏡頭 "+(currentLabel||"(無名稱)")+" ["+currentKind+"]",
+    "zoom "+(rz===null?"?":fmtNum(rz))+
+      (zoomCap?"（範圍 "+fmtNum(zoomCap.min)+"–"+fmtNum(zoomCap.max)+"）":"（無 zoom 能力）")+
+      " 倍率≈"+fmtNum(actualMag())+"x 數位×"+fmtNum(digitalZoom),
+    "串流 "+(video.videoWidth||"?")+"×"+(video.videoHeight||"?")+
+      (video.videoWidth?"（"+fmtNum(Math.max(video.videoWidth,video.videoHeight)/Math.min(video.videoWidth,video.videoHeight))+":1）":""),
+    "顯示 "+viewRect.w+"×"+viewRect.h+" 完整畫面不裁切"];
+  $("diag").textContent=lines.join("\n");
+}
+function setDiag(on){
+  diagOn=on;saveSettings({diag:on});
+  $("diag").className=on?"open":"";
+  $("diag").setAttribute("aria-hidden",on?"false":"true");
+  $("diagBtn").className=on?"on":"";
+  $("diagBtn").setAttribute("aria-pressed",on?"true":"false");
+  clearInterval(diagTimer);
+  if(on){updateDiag();diagTimer=setInterval(updateDiag,600)}
+}
+$("diagBtn").onclick=function(){setDiag(!diagOn)};
+if(diagOn)setDiag(true);
 
 /* 水平儀（手持精細版）：十字固定置中，橫臂管左右、直臂管上下，
    哪軸先正哪臂先綠，兩軸都正且穩住一瞬間才整圈變綠可以拍。
