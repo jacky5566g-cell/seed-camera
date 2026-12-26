@@ -19,7 +19,7 @@
 <!-- 版本號：自動更新檢查靠它比對新舊（見 script 尾端 checkForUpdate）。
      ⚠️ 每次改版上線都要把 content 往上加（日期.序號），
      沒加的話同事手機開啟時比對不到新版、不會自動更新 -->
-<meta name="app-version" content="20261227.1">
+<meta name="app-version" content="20261227.2">
 <style>
 *{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
 html,body{margin:0;height:100%;height:100dvh;background:#000;color:#fff;font-family:-apple-system,"PingFang TC","Noto Sans TC",sans-serif;overflow:hidden}
@@ -203,14 +203,20 @@ body.native #level,body.native #levelBtn,body.native #levelHint,body.native #zoo
 #cropFrame{position:absolute;z-index:2;display:none;border:2px solid #ffd60a;border-radius:2px;box-shadow:0 0 0 9999px rgba(0,0,0,.55);cursor:move;touch-action:none;outline:none}
 #cropFrame:focus-visible{border-color:#30d158}
 #cropTag{position:absolute;left:50%;top:6px;transform:translateX(-50%);background:rgba(0,0,0,.72);color:#ffd60a;font-size:11px;font-weight:800;padding:3px 8px;border-radius:999px;white-space:nowrap;pointer-events:none}
-/* 橫拍為主：控制鈕移到右側直排（拇指邊），不吃畫面高度；預覽修圖改左圖右欄 */
+/* 橫拍為主：快門移到右側邊緣垂直正中央（拇指邊），焦距鈕在它上方、
+   相簿修圖在它下方，三者同軸不重疊；直拍維持底部中央。
+   #bottom 只當右緣定位欄（寬 84px），本身不擋點擊，子按鈕各自可按 */
 @media (orientation:landscape){
-  #bottom{left:auto;right:0;top:0;bottom:0;display:flex;flex-direction:column;justify-content:center;gap:12px;padding:8px calc(env(safe-area-inset-right,0px) + 10px) 8px 0}
+  #bottom{left:auto;right:env(safe-area-inset-right,0px);top:0;bottom:0;width:84px;display:block;padding:0;pointer-events:none}
+  #bottom>*{pointer-events:auto}
+  #shutter{position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);width:56px;height:56px}
+  #zoomRow{position:absolute;left:50%;bottom:calc(50% + 42px);transform:translateX(-50%)}
   #zoomRow .seg{flex-direction:column}
   #zoomRow button{padding:5px 10px}
   .side{width:54px;height:38px}
-  #aiEntry{width:64px;font-size:12px;padding:0}
-  #shutter{width:56px;height:56px}
+  #aiEntry{position:absolute;left:50%;top:calc(50% + 42px);transform:translateX(-50%);width:64px;font-size:12px;padding:0}
+  /* 批次收合鈕原本在右上角，橫拍會壓到上移的焦距鈕，改放左上控制鈕下方 */
+  #batchReopen{right:auto;left:calc(env(safe-area-inset-left,0px) + 12px);top:calc(env(safe-area-inset-top,0px) + 52px)}
   .modal.open{display:grid;grid-template-columns:minmax(0,1fr) 232px;grid-template-rows:auto minmax(0,1fr) auto}
   .modal .bar{grid-column:2;grid-row:1;padding:calc(env(safe-area-inset-top,0px) + 10px) 12px 2px}
   /* 橫拍預覽右欄太窄，LOGO 會跟「拍好了／繼續拍」擠在一起，先藏起來 */
