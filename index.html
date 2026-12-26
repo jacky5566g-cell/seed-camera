@@ -19,7 +19,7 @@
 <!-- 版本號：自動更新檢查靠它比對新舊（見 script 尾端 checkForUpdate）。
      ⚠️ 每次改版上線都要把 content 往上加（日期.序號），
      沒加的話同事手機開啟時比對不到新版、不會自動更新 -->
-<meta name="app-version" content="20261226.1">
+<meta name="app-version" content="20261227.1">
 <style>
 *{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
 html,body{margin:0;height:100%;height:100dvh;background:#000;color:#fff;font-family:-apple-system,"PingFang TC","Noto Sans TC",sans-serif;overflow:hidden}
@@ -141,7 +141,14 @@ body.native #level,body.native #levelBtn,body.native #levelHint,body.native #zoo
 #styleIntensity{flex:1;min-width:0;accent-color:#ffd60a;height:36px}
 #styleIntensityVal{font-variant-numeric:tabular-nums;min-width:38px;text-align:right}
 #wmMark{position:absolute;z-index:3;pointer-events:none;display:none;color:rgba(255,255,255,.95);font-weight:800;letter-spacing:.06em;text-shadow:0 1px 6px rgba(0,0,0,.6),0 0 2px rgba(0,0,0,.5);white-space:nowrap}
-#wmRow{display:flex;align-items:center;gap:10px;margin:8px 12px 0;font-size:13px;font-weight:700;color:rgba(255,255,255,.75)}
+#wmRow{display:flex;flex-direction:column;gap:2px;margin:8px 12px 0;font-size:13px;font-weight:700;color:rgba(255,255,255,.75)}
+.wmLine{display:flex;align-items:center;gap:10px;min-width:0}
+.wmLine>span{flex:none}
+#wmPosBtns{display:flex;gap:6px;flex:1;min-width:0}
+#wmPosBtns button{flex:1;min-width:0;padding:8px 0;border-radius:999px;background:rgba(255,255,255,.12);font-size:12.5px;font-weight:800;color:rgba(255,255,255,.8);white-space:nowrap}
+#wmPosBtns button.active{background:#ffd60a;color:#1a1200}
+#wmSize{flex:1;min-width:0;accent-color:#ffd60a;height:36px}
+#wmSizeVal{font-variant-numeric:tabular-nums;min-width:42px;text-align:right}
 #wmTextInput{flex:1;min-width:0;background:rgba(255,255,255,.12);border:1px solid rgba(255,255,255,.25);border-radius:10px;padding:8px 10px;color:#fff;font-size:16px;font-weight:700;font-family:inherit;outline:none}
 #wmTextInput:focus{border-color:#ffd60a}
 #wmOpacity{flex:1;min-width:0;accent-color:#ffd60a;height:36px}
@@ -227,7 +234,8 @@ body.native #level,body.native #levelBtn,body.native #levelHint,body.native #zoo
   #styleRow button{flex:1 1 30%;padding:7px 0}
   #formatRow{flex-wrap:wrap}
   #formatRow button{flex:1 1 30%}
-  #wmRow{margin:8px 12px 0;flex-wrap:wrap}
+  #wmRow{margin:8px 12px 0}
+  .wmLine{flex-wrap:wrap}
   #wmTextInput{flex:1 1 100%}
   #fine{padding:2px 14px}
   .actions{padding:8px 12px calc(max(env(safe-area-inset-bottom,0px),var(--bottom-padding,0px)) + 10px)}
@@ -312,10 +320,26 @@ body.native #level,body.native #levelBtn,body.native #levelHint,body.native #zoo
     <span id="styleIntensityVal">80%</span>
   </div>
   <div id="wmRow">
-    <input type="text" id="wmTextInput" value="種籽團隊" maxlength="20" placeholder="浮水印文字" aria-label="浮水印文字">
-    <span>濃淡</span>
-    <input type="range" id="wmOpacity" min="10" max="100" step="1" value="88" aria-label="浮水印濃淡">
-    <span id="wmOpacityVal">88%</span>
+    <div class="wmLine">
+      <input type="text" id="wmTextInput" value="種籽團隊" maxlength="20" placeholder="浮水印文字" aria-label="浮水印文字">
+      <span>濃淡</span>
+      <input type="range" id="wmOpacity" min="10" max="100" step="1" value="88" aria-label="浮水印濃淡">
+      <span id="wmOpacityVal">88%</span>
+    </div>
+    <div class="wmLine">
+      <span>位置</span>
+      <div id="wmPosBtns" role="group" aria-label="浮水印位置">
+        <button data-wmpos="tl" aria-pressed="false">左上</button>
+        <button data-wmpos="tr" aria-pressed="false">右上</button>
+        <button data-wmpos="bl" aria-pressed="false">左下</button>
+        <button data-wmpos="br" class="active" aria-pressed="true">右下</button>
+      </div>
+    </div>
+    <div class="wmLine">
+      <span>大小</span>
+      <input type="range" id="wmSize" min="50" max="200" step="5" value="100" aria-label="浮水印大小">
+      <span id="wmSizeVal">100%</span>
+    </div>
   </div>
   <div id="aiStatus"></div>
   <div id="fine"><span>微調拉正</span><input type="range" id="fineRange" min="-12" max="12" step="0.1" value="0"><span id="fineVal">0°</span></div>
@@ -344,7 +368,7 @@ var stream=null, autoAI=false;
 var $=function(id){return document.getElementById(id)};
 var video=$("video");
 
-/* 記住設定：風格/濃淡/浮水印文字濃淡開關/下載格式/九宮格/焦段存
+/* 記住設定：風格/濃淡/浮水印文字濃淡開關位置大小/下載格式/九宮格/焦段存
    localStorage，關掉重開還在，同事不用每次重設。存取都包 try：
    App 內建瀏覽器或無痕模式擋 localStorage 時就退回預設值，功能照常。 */
 var SETTINGS_KEY="seed-camera-settings-v1";
@@ -1912,13 +1936,16 @@ function updateDlLabel(){
   })(btns[i]);
 })();
 
-/* 一鍵浮水印：預設開、右下角，文字與濃淡可自訂（預設「種籽團隊」88%），
+/* 一鍵浮水印：預設開、右下角，文字/濃淡/四角位置/大小可自訂
+   （預設「種籽團隊」88%、右下、100%），
    設定在這次使用期間記住，換照片不用重打。預覽是疊在照片實際範圍上的
    標記（object-fit:contain 有黑邊，不能貼容器角落），下載時才真的畫進
    照片，文字、濃淡、比例跟預覽一致 */
 var wmOn=savedSettings.wmOn!==false;
 var wmText=typeof savedSettings.wmText==="string"?savedSettings.wmText.slice(0,20):"種籽團隊";
 var wmAlpha=savedNum(savedSettings.wmAlpha,0.88,0.1,1);
+var wmPos=savedPick(savedSettings.wmPos,["tl","tr","bl","br"],"br");
+var wmScale=savedNum(savedSettings.wmScale,1,0.5,2);
 function wmActive(){return wmOn&&wmText.trim().length>0}
 /* 下載成品含不含浮水印的一句話標示（按鈕/狀態列共用） */
 function wmNote(){return formatKey==="orig"?"原圖不加浮水印":(wmActive()?"含浮水印":"浮水印已關")}
@@ -1930,13 +1957,15 @@ function updateWmMark(){
   m.textContent=wmText.trim();
   m.style.opacity=wmAlpha;
   m.style.display="block";
-  /* 文字太長就縮字，最多佔照片寬度六成，不爆出畫面 */
-  var fs=Math.max(12,iw*0.035);
+  /* 文字太長就縮字，最多佔照片寬度六成，不爆出畫面；
+     字級＝照片寬 3.5%×大小倍率，跟下載成品同一套比例 */
+  var fs=Math.max(7,iw*0.035*wmScale);
   m.style.fontSize=fs+"px";
-  if(m.offsetWidth>iw*0.6)m.style.fontSize=Math.max(10,fs*iw*0.6/m.offsetWidth)+"px";
-  m.style.left=(ix+iw-iw*0.025)+"px";
-  m.style.top=(iy+ih-iw*0.025)+"px";
-  m.style.transform="translate(-100%,-100%)";
+  if(m.offsetWidth>iw*0.6)m.style.fontSize=Math.max(8,fs*iw*0.6/m.offsetWidth)+"px";
+  var pad=iw*0.025, right=wmPos==="tr"||wmPos==="br", bottom=wmPos==="bl"||wmPos==="br";
+  m.style.left=(right?ix+iw-pad:ix+pad)+"px";
+  m.style.top=(bottom?iy+ih-pad:iy+pad)+"px";
+  m.style.transform="translate("+(right?"-100%":"0")+","+(bottom?"-100%":"0")+")";
 }
 window.addEventListener("resize",function(){updateCropFrame();updateWmMark()});
 $("wmBtn").onclick=function(){
@@ -1954,14 +1983,38 @@ $("wmOpacity").oninput=function(){
   $("wmOpacityVal").textContent=this.value+"%";
   updateWmMark();schedulePrepare();batchSettingsChanged(true);
 };
+function updateWmPosUI(){
+  var btns=document.querySelectorAll("#wmPosBtns button");
+  for(var i=0;i<btns.length;i++){
+    var on=btns[i].getAttribute("data-wmpos")===wmPos;
+    btns[i].className=on?"active":"";
+    btns[i].setAttribute("aria-pressed",on?"true":"false");
+  }
+}
+(function(){
+  var btns=document.querySelectorAll("#wmPosBtns button");
+  for(var i=0;i<btns.length;i++)(function(b){
+    b.onclick=function(){
+      wmPos=b.getAttribute("data-wmpos");saveSettings({wmPos:wmPos});
+      updateWmPosUI();updateWmMark();schedulePrepare();batchSettingsChanged(true);
+    };
+  })(btns[i]);
+})();
+$("wmSize").oninput=function(){
+  wmScale=parseInt(this.value,10)/100;saveSettings({wmScale:wmScale});
+  $("wmSizeVal").textContent=this.value+"%";
+  updateWmMark();schedulePrepare();batchSettingsChanged(true);
+};
 /* 浮水印直接畫在 canvas 上（修圖原圖全解析度時不複製整張大圖）；
    withWatermark 是複製版，給還要保留來源 canvas 的路徑用 */
 function drawWatermarkInPlace(c,snap){
   var on=snap?snap.wmOn:wmOn, txt=snap?snap.wmText:wmText, alpha=snap?snap.wmAlpha:wmAlpha;
+  var pos=snap&&snap.wmPos?snap.wmPos:wmPos;
+  var scale=snap&&snap.wmScale?snap.wmScale:wmScale;
   if(!on||!txt.trim())return c;
   var x=c.getContext("2d");
   var text=txt.trim();
-  var fs=Math.max(16,c.width*0.035), pad=c.width*0.025;
+  var fs=Math.max(10,c.width*0.035*scale), pad=c.width*0.025;
   function setFont(){
     x.font="800 "+fs+"px -apple-system,'PingFang TC','Noto Sans TC',sans-serif";
     try{x.letterSpacing=(fs*0.06)+"px"}catch(e){}
@@ -1969,11 +2022,12 @@ function drawWatermarkInPlace(c,snap){
   setFont();
   /* 跟預覽一樣：文字太長縮字，最多佔照片寬度六成 */
   var tw=x.measureText(text).width;
-  if(tw>c.width*0.6){fs=Math.max(12,fs*c.width*0.6/tw);setFont()}
-  x.textAlign="right";x.textBaseline="bottom";
+  if(tw>c.width*0.6){fs=Math.max(8,fs*c.width*0.6/tw);setFont()}
+  var right=pos==="tr"||pos==="br", bottom=pos==="bl"||pos==="br";
+  x.textAlign=right?"right":"left";x.textBaseline=bottom?"bottom":"top";
   x.shadowColor="rgba(0,0,0,"+(0.6*alpha)+")";x.shadowBlur=fs*0.18;x.shadowOffsetY=fs*0.04;
   x.fillStyle="rgba(255,255,255,"+alpha+")";
-  x.fillText(text,c.width-pad,c.height-pad);
+  x.fillText(text,right?c.width-pad:pad,bottom?c.height-pad:pad);
   return c;
 }
 function withWatermark(src,snap){
@@ -1992,7 +2046,7 @@ function withWatermark(src,snap){
    檔名帶到毫秒的時間戳，每次都不同名，不會跟舊檔混淆。 */
 var exportReady=null, origReady=null, prepareTimer=null;
 function fineVal(){return parseFloat($("fineRange").value||0)}
-function exportKey(){return [photoSeq,formatKey,baseAngle+fineVal(),basePersp,styleKey,styleIntensity,wmOn,wmText,wmAlpha,cropPos.x.toFixed(4),cropPos.y.toFixed(4)].join("|")}
+function exportKey(){return [photoSeq,formatKey,baseAngle+fineVal(),basePersp,styleKey,styleIntensity,wmOn,wmText,wmAlpha,wmPos,wmScale,cropPos.x.toFixed(4),cropPos.y.toFixed(4)].join("|")}
 function origKey(){return String(photoSeq)}
 /* cover 裁切到精確目標尺寸：來源比例比目標寬就裁左右、比目標高就
    裁上下，裁切位置依 pos（黃框拖曳的偏移，0.5=置中），跟預覽黃框
@@ -2009,7 +2063,7 @@ function coverCropCanvas(src,tw,th,pos){
 }
 function batchSnapshot(){
   return {formatKey:formatKey,styleKey:styleKey,styleIntensity:styleIntensity,
-          wmOn:wmOn,wmText:wmText,wmAlpha:wmAlpha};
+          wmOn:wmOn,wmText:wmText,wmAlpha:wmAlpha,wmPos:wmPos,wmScale:wmScale};
 }
 function finalEditedCanvasFor(canvas,angle,snap,persp,crop){
   snap=snap||batchSnapshot();
@@ -2119,7 +2173,7 @@ function schedulePrepare(){
 /* 滑桿放開（change）就立刻備好成品 blob，不要等防抖：
    使用者調完馬上點下載時，分享選單必須在點擊手勢內同步叫出，
    成品還沒備好就會被 iOS 擋下、看起來像下載壞掉 */
-["styleIntensity","wmOpacity","fineRange","wmTextInput"].forEach(function(id){
+["styleIntensity","wmOpacity","wmSize","fineRange","wmTextInput"].forEach(function(id){
   $(id).addEventListener("change",function(){
     clearTimeout(prepareTimer);prepareExport();
     if(id==="fineRange"){
@@ -2306,7 +2360,7 @@ function batchFileName(item,snap){
 function batchExportKey(item,snap){
   var cp=item.crop||{x:0.5,y:0.5};
   return [item.id,snap.formatKey,item.baseAngle+item.fine,item.persp||0,snap.styleKey,
-          snap.styleIntensity,snap.wmOn,snap.wmText,snap.wmAlpha,
+          snap.styleIntensity,snap.wmOn,snap.wmText,snap.wmAlpha,snap.wmPos,snap.wmScale,
           cp.x.toFixed(4),cp.y.toFixed(4)].join("|");
 }
 function downscaleCanvas(src,maxDim){
@@ -2323,7 +2377,7 @@ function makeBatchThumbs(item,canvas){
   var small=downscaleCanvas(canvas,640);
   var after=enhance(straightenCrop(small,item.baseAngle+item.fine,item.persp||0),480);
   /* 原圖格式下載的是原始檔、不加浮水印，縮圖也不加，所見即所得；
-     其他格式縮圖浮水印跟下載成品同一套文字/濃淡/右下角位置 */
+     其他格式縮圖浮水印跟下載成品同一套文字/濃淡/位置/大小 */
   if(formatKey!=="orig")after=withWatermark(after);
   item.thumbAfter=after.toDataURL("image/jpeg",0.82);
 }
@@ -2844,7 +2898,7 @@ window.__seedExport=function(){
 };
 window.__seedSettings=function(){
   return {saved:savedSettings,styleKey:styleKey,styleIntensity:styleIntensity,
-    formatKey:formatKey,wmOn:wmOn,wmText:wmText,wmAlpha:wmAlpha,
+    formatKey:formatKey,wmOn:wmOn,wmText:wmText,wmAlpha:wmAlpha,wmPos:wmPos,wmScale:wmScale,
     gridOn:gridOn,zoomMode:zoomMode,cropPos:{x:cropPos.x,y:cropPos.y}};
 };
 
@@ -2959,6 +3013,9 @@ updateFsBtn();
   $("wmTextInput").value=wmText;
   $("wmOpacity").value=Math.round(wmAlpha*100);
   $("wmOpacityVal").textContent=Math.round(wmAlpha*100)+"%";
+  updateWmPosUI();
+  $("wmSize").value=Math.round(wmScale*100);
+  $("wmSizeVal").textContent=Math.round(wmScale*100)+"%";
   updateDlLabel();
 })();
 /* 實測用：全螢幕狀態查詢（不影響介面） */
