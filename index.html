@@ -19,7 +19,7 @@
 <!-- 版本號：自動更新檢查靠它比對新舊（見 script 尾端 checkForUpdate）。
      ⚠️ 每次改版上線都要把 content 往上加（日期.序號），
      沒加的話同事手機開啟時比對不到新版、不會自動更新 -->
-<meta name="app-version" content="20261227.5">
+<meta name="app-version" content="20261230.1">
 <style>
 *{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
 html,body{margin:0;height:100%;height:100dvh;background:#000;color:#fff;font-family:-apple-system,"PingFang TC","Noto Sans TC",sans-serif;overflow:hidden}
@@ -637,19 +637,58 @@ function stopStream(){
   if(stream)stream.getTracks().forEach(function(t){t.stop()});
   stream=null;
 }
-function camDims(){
-  /* 寬高永遠以感光元件的橫向為準要求 4:3，絕不依握持方向對調：
-     iOS 收到 width>height 的要求後，會自己依握持方向把畫面轉成
-     直式或橫式給網頁。上一版先依握持把寬高對調再送出，等於轉兩次，
-     結果橫拍拿到直式串流、直拍拿到橫式串流，方向完全反過來。
-     解析度要求拉到感光元件原生 4:3 上限（4032×3024）：ideal 只是
-     偏好、拿不到就給最接近的，不會失敗；要求太低（舊版 1920×1440）
-     有機會讓 WebKit 挑到裁切過視野的格式。開出來若不是 4:3
-     （例如 16:9 中心裁切），openDevice 會退回標準尺寸重開一次。 */
-  return {width:{ideal:4032},height:{ideal:3024}};
+/* 串流格式挑選（2026-12-30 同事實測回報修正）：
+   同事拍回來說 0.5x（13mm）還是被裁到、跟原生相機不一樣。查下來
+   主因在格式不在鏡頭：iOS 網頁相機給的影片格式裡，完整 4:3 視野
+   的是 1600×1200／800×600／640×480 這類，4032×3024 多半不是
+   影片格式。舊版要求 ideal 4032×3024，WebKit 就挑最接近的
+   3840×2160（16:9 中心裁切，橫拍上下被切、直拍左右被切）；
+   舊版雖檢查到 16:9 會退第二順位 1920×1440，但那又被配到
+   1920×1080（還是 16:9 裁切），而且第二順位不管比例都直接
+   接受——所以取景跟照片都比原生相機 4:3 窄一截。
+   修法：逐一試多組 4:3 尺寸要求（4032→1600→1920→1280），
+   每開出一組就看實際比例評分，拿到完整 4:3 且長邊>=1280
+   立刻接受；都拿不到就保留分數最高的那組重開，不將就最後
+   一組。resizeMode:"none" 明講不要為了湊尺寸把畫面裁切縮放
+   （Chrome 支援、Safari 不支援就忽略，不會失敗）。寬高永遠以
+   感光元件橫向為準要求，絕不依握持對調（iOS 會自己轉方向，
+   對調等於轉兩次、方向反過來，這是更早一版的坑）。
+   哪組尺寸在這支手機拿到完整視野會記住（依鏡頭種類），下次
+   開同一顆鏡頭先試那組，一次到位不用逐組探測閃爍。 */
+var lastProbeLog=[], currentFormat=null, lastCapture=null;
+function streamTier(w,h){
+  if(!w||!h)return 0;
+  var long=Math.max(w,h),ratio=long/Math.min(w,h);
+  var full=ratio>=1.18&&ratio<=1.45; /* 接近 4:3＝感光元件完整視野 */
+  if(full&&long>=1280)return 4;
+  if(full&&long>=800)return 3;
+  if(!full&&long>=1600)return 2; /* 高解析但 16:9 裁切，次選 */
+  if(full)return 1;
+  return 0;
 }
-function camDimsStd(){
-  return {width:{ideal:1920},height:{ideal:1440}};
+function streamScore(w,h){
+  return streamTier(w,h)*100000+Math.max(w||0,h||0);
+}
+function camDimCandidates(){
+  return [
+    {label:"4032x3024",dims:{width:{ideal:4032},height:{ideal:3024}}},
+    {label:"1600x1200",dims:{width:{ideal:1600},height:{ideal:1200}}},
+    {label:"1920x1440",dims:{width:{ideal:1920},height:{ideal:1440}}},
+    {label:"1280x960",dims:{width:{ideal:1280},height:{ideal:960}}}
+  ];
+}
+function camFmtCacheKey(deviceId,kind){
+  return kind||(deviceId?"device":"facing");
+}
+function rememberCamFmt(deviceId,kind,label){
+  var known=camDimCandidates().some(function(c){return c.label===label});
+  if(!known)return;
+  var key=camFmtCacheKey(deviceId,kind);
+  var cache=(savedSettings.camFmt&&typeof savedSettings.camFmt==="object")
+    ?savedSettings.camFmt:{};
+  if(cache[key]===label)return;
+  cache[key]=label;
+  saveSettings({camFmt:cache});
 }
 /* 開指定鏡頭並核對實際拿到的裝置；拿到別顆鏡頭回傳 false（串流仍開著，
    currentKind 已改成實際那顆，呼叫端可再試其他路或誠實退回） */
@@ -660,53 +699,108 @@ function openDevice(deviceId,kind,allowFallback){
   }
   stopStream();
   /* 切換焦段時指定鏡頭只試同一顆、絕不放寬到別顆（拿到錯的鏡頭
-     還以為切換成功更糟），但要重試：iOS 剛 stop() 上一顆實體鏡頭
-     就立刻開下一顆，常被 NotReadableError／AbortError 擋下，
-     上一版只試一次就放棄，0.5x 超廣角就是這樣「跑掉」的。
-     重試順序：exact＋尺寸 → 稍等 exact 不帶尺寸 → exact＋尺寸。
-     allowFallback 只給「開相機」用，逐級放寬到 video:true，
-     先讓畫面活起來再說。 */
-  var attempts=[];
-  if(deviceId){
-    attempts.push(Object.assign({deviceId:{exact:deviceId}},camDims()));
-    attempts.push(Object.assign({deviceId:{exact:deviceId}},camDimsStd()));
-    attempts.push({deviceId:{exact:deviceId}});
-  }else{
-    attempts.push(Object.assign({facingMode:"environment"},camDims()));
-    attempts.push(Object.assign({facingMode:"environment"},camDimsStd()));
-  }
+     還以為切換成功更糟），但尺寸逐組探測、失敗要重試：iOS 剛
+     stop() 上一顆實體鏡頭就立刻開下一顆，常被 NotReadableError／
+     AbortError 擋下。allowFallback 只給「開相機」用，逐級放寬到
+     video:true，先讓畫面活起來再說。權限被拒（NotAllowedError）
+     直接放棄不逐組重試，免得一直跳權限詢問。 */
+  var base=deviceId?{deviceId:{exact:deviceId}}:{facingMode:"environment"};
+  var cands=camDimCandidates();
+  var cache=(savedSettings.camFmt&&typeof savedSettings.camFmt==="object")
+    ?savedSettings.camFmt:{};
+  var cached=cache[camFmtCacheKey(deviceId,kind)];
+  if(cached)cands.sort(function(a,b){
+    return (a.label===cached?0:1)-(b.label===cached?0:1);
+  });
+  var attempts=cands.map(function(c){
+    return {label:c.label,
+      video:Object.assign({},base,c.dims,{resizeMode:"none"})};
+  });
+  attempts.push({label:"不指定尺寸",nodims:true,
+    video:Object.assign({},base,{resizeMode:"none"})});
   if(allowFallback){
-    if(deviceId)attempts.push(Object.assign({facingMode:"environment"},camDimsStd()));
-    attempts.push({facingMode:"environment"});
-    attempts.push(true);
+    if(deviceId)attempts.push({label:"facingMode 1600x1200",
+      video:{facingMode:"environment",width:{ideal:1600},
+             height:{ideal:1200},resizeMode:"none"}});
+    attempts.push({label:"facingMode",fallback:true,video:{facingMode:"environment"}});
+    attempts.push({label:"video:true",fallback:true,video:true});
   }
-  function tryAt(i){
-    var wait=(i>0&&deviceId)?new Promise(function(res){setTimeout(res,300)})
-                             :Promise.resolve();
+  lastProbeLog=[];
+  var lastOkIndex=-1;
+  function waitDims(st){
+    var t=st.getVideoTracks()[0];
+    var stg=(t.getSettings&&t.getSettings())||{};
+    if(stg.width&&stg.height)
+      return Promise.resolve({w:stg.width,h:stg.height});
+    /* getSettings 沒給尺寸就等 metadata，拿到真尺寸才評分，
+       不能用猜的（猜錯就會把裁切格式當完整視野接受） */
+    return new Promise(function(res){
+      var deadline=Date.now()+900;
+      (function poll(){
+        if(video.videoWidth&&video.videoHeight)
+          return res({w:video.videoWidth,h:video.videoHeight});
+        if(Date.now()>=deadline)return res({w:0,h:0});
+        setTimeout(poll,60);
+      })();
+    });
+  }
+  function tryAt(i,best,finalTry,finalRetries){
+    if(i>=attempts.length){
+      if(best&&lastOkIndex!==best.index&&!finalTry){
+        /* 探測到最後不是最好那組（或最後一組開失敗串流已停），
+           把最好那組重開回來，不把使用者丟在較差的格式上 */
+        stopStream();
+        return new Promise(function(res){setTimeout(res,250)})
+          .then(function(){return tryAt(best.index,best,true,1)});
+      }
+      if(!best){
+        $("fallback").style.display="block";
+        return Promise.resolve(false);
+      }
+      return Promise.resolve(true);
+    }
+    var att=attempts[i];
+    /* 已有高解析裁切格式（tier2）時，不指定尺寸多半只拿到
+       640×480，不值得再閃一次畫面探測 */
+    if(!finalTry&&(att.nodims||att.fallback)&&best&&best.tier>=2)
+      return tryAt(i+1,best,finalTry,finalRetries);
+    var wait=(i>0||finalTry)?new Promise(function(res){setTimeout(res,220)})
+                            :Promise.resolve();
     return wait.then(function(){
-      return navigator.mediaDevices.getUserMedia({video:attempts[i],audio:false});
+      return navigator.mediaDevices.getUserMedia({video:att.video,audio:false});
     }).then(function(st){
       var r=onStream(st);
-      /* 第一順位（最高解析度）開出來卻不是 4:3，多半是 16:9 中心
-         裁切格式、視野比原生窄：停掉改用標準 4:3 尺寸重開一次。
-         只在第一順位檢查，避免每種格式都重開、畫面一直閃。 */
-      if(i===0&&attempts.length>1){
-        var t=st.getVideoTracks()[0];
-        var stg=(t.getSettings&&t.getSettings())||{};
-        var w=stg.width||video.videoWidth,h=stg.height||video.videoHeight;
-        if(w&&h&&Math.max(w,h)/Math.min(w,h)>1.45){
-          stopStream();
-          return tryAt(i+1);
-        }
-      }
-      return r;
-    })
-    .catch(function(err){
+      return waitDims(st).then(function(d){
+        var tier=streamTier(d.w,d.h),score=streamScore(d.w,d.h);
+        lastProbeLog.push(att.label+"→"+(d.w||"?")+"x"+(d.h||"?")+
+          (tier>=4?" 完整4:3":tier===2?" 16:9裁切":""));
+        currentFormat={w:d.w,h:d.h,req:att.label,tier:tier};
+        lastOkIndex=i;
+        if(tier>=4)rememberCamFmt(deviceId,kind,att.label);
+        if(!r)return false; /* 開到別顆鏡頭，換尺寸也救不回，交呼叫端 */
+        if(finalTry)return true;
+        if(tier>=4)return true; /* 完整視野到手，不再探測閃爍 */
+        if(!best||score>best.score)best={index:i,score:score,tier:tier};
+        if(i+1>=attempts.length)return tryAt(i+1,best,false,0);
+        stopStream();
+        return tryAt(i+1,best,false,0);
+      });
+    }).catch(function(err){
       lastCamError=err;stream=null;
-      if(i+1<attempts.length)return tryAt(i+1);
-      /* 開不起來就把底圖顯示回來配一行小提示，不留黑畫面 */
-      $("fallback").style.display="block";
-      return false;
+      lastProbeLog.push(att.label+"→失敗 "+((err&&err.name)||""));
+      if(err&&(err.name==="NotAllowedError"||err.name==="SecurityError")){
+        $("fallback").style.display="block";
+        return false;
+      }
+      if(finalTry){
+        if(finalRetries>0){
+          return new Promise(function(res){setTimeout(res,350)})
+            .then(function(){return tryAt(i,best,true,finalRetries-1)});
+        }
+        $("fallback").style.display="block";
+        return false;
+      }
+      return tryAt(i+1,best,false,0);
     });
   }
   function onStream(st){
@@ -739,7 +833,7 @@ function openDevice(deviceId,kind,allowFallback){
     if((actualKind==="unknown"||actualKind==="main")&&zoomCap&&zoomCap.min<=0.51)
       actualKind="virtual";
     currentKind=actualKind;
-    
+
     /* 拿到別顆鏡頭才算失敗，但虛擬多鏡頭涵蓋所有焦段、超廣角
        也能達成 0.5x，這兩種不算開錯，交給 achieveOnCurrent 驗證；
        真正要擋的是要超廣角卻拿到主鏡頭／長焦這種達不到的 */
@@ -750,7 +844,7 @@ function openDevice(deviceId,kind,allowFallback){
     }
     return true;
   }
-  return tryAt(0);
+  return tryAt(0,null,false,0);
 }
 function rawZoom(){
   if(!stream)return null;
@@ -1066,14 +1160,34 @@ function updateDiag(){
   if(!diagOn)return;
   var rz=rawZoom();
   var ver=(document.querySelector('meta[name="app-version"]')||{}).content||"?";
+  var track=stream?stream.getVideoTracks()[0]:null;
+  var stg=(track&&track.getSettings&&track.getSettings())||{};
+  var cap=(track&&track.getCapabilities&&track.getCapabilities())||{};
+  var tier=streamTier(video.videoWidth,video.videoHeight);
+  var verdict=!video.videoWidth?"串流未開":
+    tier>=3?"完整4:3視野":tier===2?"16:9裁切格式（視野比原生窄）":"低解析格式";
   var lines=["版本 "+ver,
     "鏡頭 "+(currentLabel||"(無名稱)")+" ["+currentKind+"]",
     "zoom "+(rz===null?"?":fmtNum(rz))+
       (zoomCap?"（範圍 "+fmtNum(zoomCap.min)+"–"+fmtNum(zoomCap.max)+"）":"（無 zoom 能力）")+
       " 倍率≈"+fmtNum(actualMag())+"x 數位×"+fmtNum(digitalZoom),
     "串流 "+(video.videoWidth||"?")+"×"+(video.videoHeight||"?")+
-      (video.videoWidth?"（"+fmtNum(Math.max(video.videoWidth,video.videoHeight)/Math.min(video.videoWidth,video.videoHeight))+":1）":""),
-    "顯示 "+viewRect.w+"×"+viewRect.h+" 完整畫面不裁切"];
+      (video.videoWidth?"（"+fmtNum(Math.max(video.videoWidth,video.videoHeight)/Math.min(video.videoWidth,video.videoHeight))+":1）":"")+
+      " "+verdict,
+    "格式要求 "+(currentFormat?currentFormat.req:"?")+
+      (stg.frameRate?" "+fmtNum(stg.frameRate)+"fps":"")+
+      (stg.resizeMode?" resize="+stg.resizeMode:"")+
+      (cap.width?" 寬上限"+cap.width.max:"")+
+      (cap.height?" 高上限"+cap.height.max:""),
+    "顯示 "+viewRect.w+"×"+viewRect.h+" 完整畫面不裁切",
+    "拍照擷取 "+(window.ImageCapture?"系統全解析度可用":"僅串流影格")+
+      (lastCapture?" 上次 "+lastCapture.source+" "+lastCapture.w+"×"+lastCapture.h:"")];
+  if(lastProbeLog.length)lines.push("探測 "+lastProbeLog.join("；"));
+  var devs=allVideoIds.map(function(id){
+    return (lensLabelById[id]||"(無名稱)")+"["+(lensKindById[id]||"?")+"]"+
+      (id===currentDeviceId?"←目前":"");
+  });
+  if(devs.length)lines.push("鏡頭清單 "+devs.join("；"));
   $("diag").textContent=lines.join("\n");
 }
 function setDiag(on){
@@ -1348,13 +1462,24 @@ function showPreview(canvas,title,raw){
   schedulePrepare();
   if(autoAI){autoAI=false;$("aiBtn").click()}
 }
-$("shutter").onclick=function(e){
-  if(!stream||!video.videoWidth){
-    /* 即時取景不可用（備援模式/開啟中/被擋）時不攔截，
-       label 直接開手機原生相機，快門永遠按得下去 */
-    openNativeCamera();return;
-  }
-  e.preventDefault();
+/* 拍照擷取（2026-12-30 同事回報 0.5x 被裁後強化）：
+   取景串流是影片格式，就算挑到完整 4:3，解析度也可能只有
+   1600×1200；原生相機拍的是感光元件全解析度靜態照片。
+   Safari 18.4 起支援 ImageCapture.takePhoto()，能直接向目前
+   這顆鏡頭要一張全解析度照片（視野與原生相機同一套），優先
+   用它；不支援、失敗或逾時就退回抓串流影格，永遠拍得到。
+   數位裁切中（digitalZoom>1，例如在主鏡頭上裁 2x）不用
+   takePhoto，免得拍回全畫面跟取景框對不起來。閃光燈明講關閉，
+   室內拍房不突然閃一下；該設定不被接受就裸呼叫再試一次。 */
+var capturing=false;
+function filteredCopy(c){
+  var pv=document.createElement("canvas");pv.width=c.width;pv.height=c.height;
+  var px=pv.getContext("2d");px.filter="brightness(1.12) contrast(1.05) saturate(1.1)";
+  px.drawImage(c,0,0);
+  pv._srcW=c._srcW||c.width;pv._srcH=c._srcH||c.height;
+  return pv;
+}
+function captureFromVideo(){
   var vw=video.videoWidth,vh=video.videoHeight;
   var cropW=vw/digitalZoom,cropH=vh/digitalZoom;
   var c=document.createElement("canvas");c.width=Math.round(cropW);c.height=Math.round(cropH);
@@ -1374,10 +1499,56 @@ $("shutter").onclick=function(e){
     ox.drawImage(c,-c.width/2,-c.height/2);
     c=o;
   }
-  var pv=document.createElement("canvas");pv.width=c.width;pv.height=c.height;
-  var px=pv.getContext("2d");px.filter="brightness(1.12) contrast(1.05) saturate(1.1)";
-  px.drawImage(c,0,0);
-  showPreview(pv,"拍好了",{canvas:c});
+  lastCapture={source:"串流影格",w:c.width,h:c.height};
+  showPreview(filteredCopy(c),"拍好了",{canvas:c});
+}
+function tryTakePhoto(){
+  if(!window.ImageCapture||!stream)return Promise.resolve(null);
+  var track=stream.getVideoTracks()[0];
+  if(!track)return Promise.resolve(null);
+  var ic=null;
+  try{ic=new ImageCapture(track)}catch(e){return Promise.resolve(null)}
+  if(!ic||!ic.takePhoto)return Promise.resolve(null);
+  var p=null;
+  try{p=ic.takePhoto({fillLightMode:"off"})}catch(e){p=null}
+  if(!p||typeof p.then!=="function"){
+    try{p=ic.takePhoto()}catch(e){return Promise.resolve(null)}
+  }
+  if(!p||typeof p.then!=="function")return Promise.resolve(null);
+  return p.catch(function(){
+    return ic.takePhoto().catch(function(){return null});
+  });
+}
+$("shutter").onclick=function(e){
+  if(!stream||!video.videoWidth){
+    /* 即時取景不可用（備援模式/開啟中/被擋）時不攔截，
+       label 直接開手機原生相機，快門永遠按得下去 */
+    openNativeCamera();return;
+  }
+  e.preventDefault();
+  if(capturing||switching)return;
+  if(digitalZoom>1.01||!window.ImageCapture){captureFromVideo();return}
+  capturing=true;msg("拍照中…",4000);
+  var done=false;
+  var timer=setTimeout(function(){
+    if(done)return;done=true;capturing=false;captureFromVideo();
+  },4000);
+  tryTakePhoto().then(function(blob){
+    if(done)return null;
+    if(!blob||!blob.size)throw new Error("empty");
+    /* 全解析度照片帶 EXIF 方向，decodePhotoFile 會照方向轉正、
+       工作畫布上限 1920，原始檔保留給原圖/修圖原圖下載 */
+    return decodePhotoFile(blob).then(function(c){
+      if(done)return;
+      done=true;clearTimeout(timer);capturing=false;
+      lastCapture={source:"系統全解析度",w:c._srcW||c.width,h:c._srcH||c.height};
+      $("camMsg").style.display="none";
+      showPreview(filteredCopy(c),"拍好了",{file:blob});
+    });
+  }).catch(function(){
+    if(done)return;
+    done=true;clearTimeout(timer);capturing=false;captureFromVideo();
+  });
 };
 /* 九宮格線開關：預設開啟，只切取景 overlay 顯示，不影響拍出的照片 */
 var gridOn=savedSettings.grid!==false;
@@ -3133,6 +3304,20 @@ window.__seedExport=function(){
     ready:!!(exportReady&&exportReady.key===exportKey()),
     w:exportReady?exportReady.w||0:0,h:exportReady?exportReady.h||0:0,
     size:exportReady&&exportReady.blob?exportReady.blob.size:0};
+};
+/* 實測用：相機狀態查詢（鏡頭種類/zoom/串流格式/探測紀錄，不影響介面） */
+window.__seedCam=function(){
+  return {kind:currentKind,label:currentLabel,zoomMode:zoomMode,
+    rawZoom:rawZoom(),zoomCap:zoomCap,digitalZoom:digitalZoom,
+    streamW:video.videoWidth,streamH:video.videoHeight,
+    tier:streamTier(video.videoWidth,video.videoHeight),
+    format:currentFormat,probe:lastProbeLog.slice(),
+    devices:allVideoIds.map(function(id){
+      return {label:lensLabelById[id]||"",kind:lensKindById[id]||"unknown",
+        current:id===currentDeviceId};
+    }),
+    imageCapture:!!window.ImageCapture,lastCapture:lastCapture,
+    nativeMode:nativeMode,switching:switching};
 };
 window.__seedSettings=function(){
   return {saved:savedSettings,styleKey:styleKey,styleIntensity:styleIntensity,
