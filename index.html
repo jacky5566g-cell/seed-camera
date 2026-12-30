@@ -19,7 +19,7 @@
 <!-- 版本號：自動更新檢查靠它比對新舊（見 script 尾端 checkForUpdate）。
      ⚠️ 每次改版上線都要把 content 往上加（日期.序號），
      沒加的話同事手機開啟時比對不到新版、不會自動更新 -->
-<meta name="app-version" content="20261230.1">
+<meta name="app-version" content="20261230.2">
 <style>
 *{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
 html,body{margin:0;height:100%;height:100dvh;background:#000;color:#fff;font-family:-apple-system,"PingFang TC","Noto Sans TC",sans-serif;overflow:hidden}
@@ -1431,7 +1431,7 @@ var rawFile=null, rawCanvas=null;
 /* 目前這張的原始像素（工作畫布可能已縮到 1920，這裡記真的原圖尺寸，
    「修圖原圖」標籤/狀態說明才講得準） */
 var origSrcW=0, origSrcH=0;
-/* 批次修圖狀態：一次多選（上限 20 張，10 張沒問題）逐張自動拉正＋
+/* 批次修圖狀態：一次多選（上限 30 張）逐張自動拉正＋
    套目前風格/濃淡/浮水印。只留 File 與縮圖、成品 blob，整張 canvas
    處理完就釋放（只留目前預覽那張），10 張也不會把 iPhone 記憶體
    撐爆；要下載/換風格時再逐張解碼重算。 */
@@ -2723,14 +2723,14 @@ $("dlBtn").onclick=function(){
 };
 
 /* ===== 批次修圖 =====
-   相簿一次多選（10 張、最多 20 張）：逐張解碼→偵測歪斜自動拉正→
+   相簿一次多選（最多 30 張）：逐張解碼→偵測歪斜自動拉正→
    套目前風格/濃淡/浮水印做縮圖，進度條與縮圖格即時更新；點縮圖
    切單張預覽（可微調拉正、換風格，設定套用到整批）。成品 blob
    在背景逐張預先備好（依目前下載格式），全部下載時 iPhone 用
    一次分享多張存進相簿；裝置不支援多張分享就改逐張佇列，
    每點一次存一張（每次都是使用者手勢，不會只存到第一張）。
    其他環境逐張觸發下載，檔名帶批次時間戳＋序號，永遠不重名。 */
-var BATCH_MAX=20;
+var BATCH_MAX=30;
 function batchYield(){return new Promise(function(r){setTimeout(r,30)})}
 function batchStatus(t){$("batchStatus").textContent=t}
 function batchProgress(done,total){
